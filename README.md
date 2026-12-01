@@ -41,7 +41,7 @@ Each recommendation includes the measured factor values, use/repeat counts, and 
 
 ### 2. Install D/Accord
 
-The D/Accord catalog entry has been merged, but the upstream Hermes catalog currently pins an older revision that declares only three tools and two hooks. The current branch contains six tools and four hooks. Until a separate SHA-bump PR is reviewed and merged upstream, install this exact branch commit as a custom source:
+The D/Accord catalog entry has been merged, but the upstream Hermes catalog currently pins an older revision that declares only three tools and two hooks. The current branch contains eight tools and four hooks. Until a separate SHA-bump PR is reviewed and merged upstream, install this exact branch commit as a custom source:
 
 ```bash
 hermes plugins install wadezigh96/daccord-hermes --ref 770841abcf47ce831ef3d3035926862161034720
@@ -68,6 +68,7 @@ After Hermes loads the plugin:
 - Use the Hermes plugin/tool interface to call `daccord_status` and inspect tracked tools and guard status.
 - Call `daccord_route` with a task description to receive advisory recommendations.
 - Use the `/daccord` command to view local reliability status.
+- Optionally, configure the Ethereum wallet tools and call `daccord_eth_status` to see the agent wallet's chain and balance (see section 7).
 - Make ordinary tool calls. D/Accord learns from observed `pre_tool_call` and `post_tool_call` events; it does not have historical data from before installation.
 
 Example task for the recommendation tool:
@@ -136,13 +137,17 @@ The `/daccord guard on/off` choice is saved locally and survives restarts; an ex
 
 The Desktop UI is provided in `desktop/plugin.js` and listens for the plugin event bridge. It displays the latest tool activity, a short recent history, and a route decision card when `daccord_route` is called. The card shows the top recommendation, alternatives, score factors, and evidence counts. It requires a compatible Hermes Desktop runtime; command-line tests of the event contract do not by themselves prove live Desktop integration.
 
+### 7. Optional Ethereum wallet tools
+
+Two tools give the agent a small, operator-gated Ethereum wallet: `daccord_eth_status` (address, chain, balance) and `daccord_eth_send` (plain ETH transfers, in wei). They are off by default and configured only through environment variables — the key is never stored by the plugin, sending requires an explicit enable flag plus a per-transaction cap, and the default chain is Sepolia testnet. The `web3` package is an optional dependency; without it the plugin works normally and these tools report unavailable. Full setup and the safety model: [docs/ETH_WALLET.md](docs/ETH_WALLET.md).
+
 ## Data handling and reset
 
 - Scores are stored locally at `<active HERMES_HOME>/plugin-data/daccord/scores.json` through Hermes' profile-aware `plugin_data_dir()` API, unless `DACCORD_DATA_DIR` is set.
 - Tool arguments are inspected in memory to learn non-secret task tokens and build repeated-call fingerprints.
 - Credential-like fields and recognized inline secret patterns are filtered before token learning and fingerprinting. No raw arguments or credentials are intentionally persisted.
 - Set `DACCORD_LEARN_ARGS=0` to disable argument-token learning; repeated-call fingerprints remain local and continue to exclude recognized credential fields.
-- D/Accord itself does not initiate network requests, telemetry, or subprocess execution.
+- The core scoring, routing, and guard features do not initiate network requests, telemetry, or subprocess execution. The only exception is the optional Ethereum wallet tools (section 7): when an operator configures them, they contact the single configured RPC endpoint; they are inactive otherwise.
 - Review your own tool payloads and environment before enabling plugins; pattern-based redaction cannot guarantee detection of every possible secret format.
 - Clear learned scores with:
 
@@ -171,6 +176,31 @@ hermes plugins doctor .
 ```
 
 Run `hermes plugins doctor .` in the plugin directory for Hermes runtime-contract diagnostics. CI tests and manifest validation are useful checks, but do not replace a manual end-to-end test on the target Hermes Desktop version.
+
+## ETHGlobal Agentic Markets — Continuity Track disclosure
+
+D/Accord is a pre-existing project, entered in ETHGlobal Agentic Markets
+(3–10 December 2026) under the Continuity Track. In line with the
+ETHGlobal rules for continuity submissions, what existed before the event
+and what is new are documented separately and honestly:
+
+- **Prior state baseline:** commit
+  `3008a9de31b1812647f20a37e5bbe6efa6692b31` (1 December 2026) — the
+  project at the completion of its rebrand, with its full earlier history
+  (as Rariflat, from November 2026) intact in this repository's git log.
+- **Pre-event preparation (1 December 2026, before the event window):**
+  the rebrand from Rariflat to D/Accord (repository, plugin identifiers,
+  docs) and Ethereum wallet module v1 (`daccord_eth_status`,
+  `daccord_eth_send`). This work landed before the hackathon window and
+  is **not** presented as work developed during the event.
+- **In-window work (3–10 December 2026):** the substantive extension
+  developed during the event will be recorded, dated, in
+  [CHANGELOG.md](CHANGELOG.md) under its event-window section, and in
+  this repository's commit history.
+- **AI assistance:** the rebrand and the Ethereum wallet module were
+  built with an AI coding assistant (Muse) under the project owner's
+  direction; the full disclosure is in
+  [docs/SUBMISSION.md](docs/SUBMISSION.md#ai-assistance-disclosure).
 
 ## Project scope
 

@@ -1,5 +1,39 @@
 # Submission checklist
 
+## ETHGlobal Agentic Markets (Continuity Track) — December 2026
+
+D/Accord is entered as a pre-existing project under the Continuity
+Track. Disclosures required by the ETHGlobal rules:
+
+- **What existed before the hackathon:** the complete plugin (status
+  characters, evidence-based tool/agent ranking, opt-in guard), developed
+  during November 2026 as "Rariflat", with full git history in this
+  repository. Prior-state baseline commit:
+  `3008a9de31b1812647f20a37e5bbe6efa6692b31` (1 December 2026).
+- **Pre-event preparation (1 December 2026, before the window):** the
+  D/Accord rebrand and Ethereum wallet module v1. Disclosed as
+  preparation, not as in-window work.
+- **In-window work (3–10 December 2026):** recorded, dated, in
+  [CHANGELOG.md](../CHANGELOG.md) and in the commit history. Only that
+  work is presented as developed during the event.
+
+### AI assistance disclosure
+
+The 1 December 2026 rebrand and the Ethereum wallet module were built
+with an AI coding assistant (Muse) under the project owner's direction
+and review. Parts it touched: the identifier rename across code,
+manifests, tests, and documentation; the `eth_wallet.py` module and its
+tool registration in `__init__.py`; the mocked-provider unit tests in
+`tests/test_eth_wallet.py`; and the wallet and disclosure documentation
+(`docs/ETH_WALLET.md`, `CHANGELOG.md`, and the hackathon sections of the
+README and this file). Design decisions, safety model, and final review
+are the owner's.
+
+---
+
+The remainder of this file is the earlier Hermes catalog contest
+checklist, kept for provenance.
+
 ## Verify the plugin before publishing
 
 - [x] Run `python -m pytest -q tests`, `node --test tests/desktop_event_contract.test.mjs`, `bash tests/test_install.sh`, and `git diff --check`.

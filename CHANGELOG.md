@@ -1,0 +1,33 @@
+# Changelog
+
+Dated record of what changed and when. For the ETHGlobal Agentic Markets
+Continuity Track entry, this file separates pre-existing work, pre-event
+preparation, and work developed during the event window (3–10 December
+2026). Commit hashes refer to this repository's public git history.
+
+## Event window — ETHGlobal Agentic Markets, 3–10 December 2026
+
+_Substantive in-window work will be recorded here, dated, as it lands.
+Nothing in this section existed before the window opened._
+
+## Pre-event preparation — 1 December 2026 (before the event window)
+
+- Rebranded the project from Rariflat to D/Accord: repository name,
+  plugin and tool identifiers (`daccord_*` tools, `/daccord` command,
+  `DACCORD_*` environment variables), Desktop pane, catalog draft, and
+  documentation. No behavior changes. Baseline commit:
+  `3008a9de31b1812647f20a37e5bbe6efa6692b31`.
+- Added Ethereum wallet module v1: `daccord_eth_status` and
+  `daccord_eth_send` (commit `57592c2`), with env-only configuration,
+  triple-gated sends, Sepolia as the default chain, web3 as an optional
+  dependency, mocked-provider unit tests, and docs/ETH_WALLET.md.
+- This preparation landed before the hackathon window and is disclosed
+  as such; it is not in-window work.
+
+## Prior state — November 2026 (as Rariflat)
+
+- Rariflat 2.0.0: live tool-call status characters, evidence-based tool
+  ranking (task fit, reliability, rarity, restraint), Hermes/A2A agent
+  ranking with observed completion metrics, and the opt-in
+  failure-streak / repeated-call guard. Developed and published during
+  November 2026; full history in the git log.
