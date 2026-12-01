@@ -16,7 +16,7 @@ D/Accord is a Hermes Agent plugin that makes tool activity visible, learns from 
 Until the D/Accord entry is accepted into the official Hermes plugin catalog, install the public repository at the validated immutable source commit:
 
 ```bash
-hermes plugins install wadezigh96/daccord-hermes --ref e088f845960c68354529a394563137bd2969e56b --enable
+hermes plugins install wadezigh96/daccord-hermes --ref 3d8b826d861d278c6ea561ba661d95eb106e4cf7 --enable
 ```
 
 The full 40-character SHA pins the install to the audited public source commit, which passed the Hermes v0.23.0 plugin validator and Doctor. Do not replace it with `main`, a branch name, or a shortened SHA when you need a reproducible install. For future source changes, update this command and the official catalog PR to the exact pushed and validated commit.

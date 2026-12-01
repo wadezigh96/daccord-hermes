@@ -2,7 +2,7 @@ name: daccord
 title: D/Accord
 description: "Live character reactions and local reliability signals for Hermes tool calls; explainable tool/skill recommendations use task fit, reliability, measured rarity, and repeated-call restraint. A local Hermes/A2A registry ranks declared capabilities and caller-supplied completion observations; it only recommends and never executes, installs, or connects to agents. The opt-in failure-streak and repeated-call guard is disabled by default. Tool arguments are inspected in memory for non-secret task tokens and repeat fingerprints; credential-like fields are filtered before learning, and raw arguments/credentials are not intentionally persisted. The core scoring, routing, and guard features initiate no network requests, telemetry, or subprocesses. The optional Ethereum wallet tools and x402 payment tools are the only exceptions: the wallet tools contact only the single RPC endpoint the operator configures in DACCORD_ETH_RPC_URL (a public Sepolia testnet endpoint by default), only when called, and sending additionally requires the operator to set a key, an explicit enable flag, and a per-transaction cap in environment variables; the x402 fetch tool contacts only the URL it is asked to fetch (plus the configured Base RPC endpoint for balance reporting), only when called, and paying additionally requires the same operator key, an explicit DACCORD_X402_ENABLED=true flag, and a per-payment USDC cap, with Base Sepolia testnet as the default network."
 repo: https://github.com/wadezigh96/daccord-hermes
-sha: e088f845960c68354529a394563137bd2969e56b
+sha: 3d8b826d861d278c6ea561ba661d95eb106e4cf7
 version: "2.2.0"
 maintainer: wadezigh96
 tier: community
