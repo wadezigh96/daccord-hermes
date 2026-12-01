@@ -1,7 +1,5 @@
 # D/Accord 2.2.0 (formerly Rariflat)
 
-Live site: https://daccord-teal.vercel.app
-
 D/Accord — defensive acceleration for the agent economy. It adds live status characters, evidence-based tool and Hermes/A2A agent ranking, observed completion metrics, and an **opt-in** failure-streak / repeated-call guard to Hermes Agent. Since the D/Accord rebrand, plugin and tool identifiers use the `daccord` prefix throughout — tool names, the `/daccord` command, environment variables, and storage paths; releases before the rebrand used the `rariflat` prefix.
 
 It is designed to make tool activity easier to understand, help operators compare tools using observed outcomes, and surface repeated-call or failure patterns without silently taking over agent execution.
