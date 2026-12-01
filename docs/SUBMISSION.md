@@ -19,6 +19,8 @@ Track. Disclosures required by the ETHGlobal rules:
 - **In-window work (3–10 December 2026):** recorded, dated, in
   [CHANGELOG.md](../CHANGELOG.md) and in the commit history. Only that
   work is presented as developed during the event.
+- **Live site:** https://daccord-teal.vercel.app — the project's static
+  landing page, created 1 December 2026 as pre-event preparation.
 
 ### AI assistance disclosure
 
