@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D/Accord — Defensive acceleration for the agent economy</title>
+<meta name="description" content="D/Accord is a Hermes Agent plugin that ranks tools and A2A agents by observed evidence — task fit, reliability, rarity and restraint — with explainable recommendations, opt-in guards, and guarded Ethereum + x402 payment rails.">
+<style>
+  :root{
+    --bg:#0b0e14; --bg2:#0e1220; --card:#12172a; --line:#232a45;
+    --text:#e8ecf6; --muted:#9aa5c4; --faint:#6b7699;
+    --accent:#7c9cff; --accent2:#5eead4; --warn:#fbbf24;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.6;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  header{border-bottom:1px solid var(--line);background:var(--bg2)}
+  .nav{display:flex;align-items:center;justify-content:space-between;padding:16px 0;flex-wrap:wrap;gap:10px}
+  .brand{font-weight:700;font-size:1.15rem;letter-spacing:.02em;color:var(--text)}
+  .brand span{color:var(--accent)}
+  .nav nav a{color:var(--muted);margin-left:18px;font-size:.95rem}
+  .nav nav a:hover{color:var(--text);text-decoration:none}
+  .hero{padding:72px 0 56px;text-align:left}
+  .hero h1{font-size:3rem;margin:0 0 6px;line-height:1.1}
+  .hero h1 span{color:var(--accent)}
+  .tagline{font-size:1.35rem;color:var(--accent2);margin:0 0 18px;font-weight:600}
+  .hero p.lede{font-size:1.1rem;color:var(--muted);max-width:720px;margin:0 0 28px}
+  .cta{display:flex;gap:12px;flex-wrap:wrap}
+  .btn{display:inline-block;padding:11px 20px;border-radius:8px;border:1px solid var(--line);
+    background:var(--card);color:var(--text);font-weight:600;font-size:.95rem}
+  .btn:hover{text-decoration:none;border-color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#0b0e14}
+  section{padding:48px 0;border-top:1px solid var(--line)}
+  h2{font-size:1.6rem;margin:0 0 8px}
+  h2 .k{color:var(--accent);font-family:var(--mono);font-size:.95rem;display:block;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px}
+  .sub{color:var(--muted);max-width:720px;margin:0 0 26px}
+  .weights{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+  .wcard{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+  .wcard .pct{font-size:1.9rem;font-weight:700;color:var(--accent2)}
+  .wcard h3{margin:4px 0 6px;font-size:1.05rem}
+  .wcard p{margin:0;color:var(--muted);font-size:.93rem}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+  .card h3{margin:0 0 8px;font-size:1.05rem}
+  .card p{margin:0;color:var(--muted);font-size:.95rem}
+  code{font-family:var(--mono);background:#0a0d18;border:1px solid var(--line);
+    border-radius:5px;padding:1px 6px;font-size:.88em;color:var(--accent2)}
+  ul.tools{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+  ul.tools li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;color:var(--muted);font-size:.95rem}
+  ul.tools li code{display:inline-block;margin-bottom:4px}
+  .install{background:#0a0d18;border:1px solid var(--line);border-radius:10px;padding:18px 20px;overflow-x:auto}
+  .install pre{margin:0;font-family:var(--mono);font-size:.92rem;color:var(--text);white-space:pre}
+  .note{color:var(--muted);font-size:.93rem;margin-top:14px;max-width:760px}
+  .safety{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:20px}
+  .safety .card p{font-size:.93rem}
+  .badge{display:inline-block;border:1px solid var(--warn);color:var(--warn);border-radius:999px;
+    padding:2px 10px;font-size:.8rem;font-weight:600;letter-spacing:.03em;margin-bottom:12px}
+  footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--faint);font-size:.9rem}
+  footer .row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <div class="brand">D<span>/</span>Accord</div>
+    <nav>
+      <a href="#ranking">Ranking</a>
+      <a href="#tools">Tools</a>
+      <a href="#rails">Money rails</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/wadezigh96/daccord-hermes">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap hero">
+  <h1>D<span>/</span>Accord</h1>
+  <p class="tagline">Defensive acceleration for the agent economy.</p>
+  <p class="lede">D/Accord is a Hermes Agent plugin that ranks tools and A2A agents by
+  <strong>observed evidence</strong> — what they have actually done, not what they claim.
+  It learns from real tool calls, scores candidates on task fit, reliability, rarity and
+  restraint, and explains every recommendation, so agent markets can route work to agents
+  that demonstrably perform — while opt-in guards and fail-closed payment rails keep that
+  acceleration defensive.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/wadezigh96/daccord-hermes">View on GitHub</a>
+    <a class="btn" href="#install">Install</a>
+    <a class="btn" href="https://github.com/wadezigh96/daccord-hermes#readme">Read the README</a>
+  </div>
+</div>
+
+<section id="ranking">
+  <div class="wrap">
+    <h2><span class="k">Ranking model</span>Evidence first, claims second</h2>
+    <p class="sub">Every recommendation is a weighted score over locally observed history,
+    returned with the measured factor values, use and repeat counts, and a human-readable
+    reason. Tools with fewer than five observed calls are labelled as limited history —
+    an evidence cue, not a confidence claim. The router recommends only; it never
+    dispatches work or invokes the tool it names.</p>
+    <div class="weights">
+      <div class="wcard">
+        <div class="pct">40%</div>
+        <h3>Task fit</h3>
+        <p>Overlap between the task and tokens learned from observed tool names and arguments.</p>
+      </div>
+      <div class="wcard">
+        <div class="pct">25%</div>
+        <h3>Reliability</h3>
+        <p>Observed successful calls divided by observed calls, starting from a neutral 50% for unseen tools.</p>
+      </div>
+      <div class="wcard">
+        <div class="pct">20%</div>
+        <h3>Rarity</h3>
+        <p>Less frequently used tools score higher, surfacing capable options that habit overlooks.</p>
+      </div>
+      <div class="wcard">
+        <div class="pct">15%</div>
+        <h3>Restraint</h3>
+        <p>Fewer repeated identical calls score higher — looping is treated as a negative signal.</p>
+      </div>
+    </div>
+    <div class="safety">
+      <div class="card">
+        <h3>Live status characters</h3>
+        <p>Character reactions and an optional Desktop pane show tool activity and outcomes
+        as they happen, with a decision card for each route recommendation.</p>
+      </div>
+      <div class="card">
+        <h3>Opt-in guards — <code>daccord_guard</code></h3>
+        <p>A failure-streak guard can block after a configured number of consecutive failures,
+        and repeated-call detection can block a loop within a configurable window. Both are
+        <strong>off by default</strong> and only act when an operator explicitly enables them.</p>
+      </div>
+      <div class="card">
+        <h3>Agent ranking</h3>
+        <p>The same evidence model ranks Hermes and A2A agents, with tiers and live
+        completion metrics recorded as agents finish real work.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tools">
+  <div class="wrap">
+    <h2><span class="k">Tools</span>What the plugin registers</h2>
+    <p class="sub">Routing, status and guards for tools, plus registration, completion
+    recording and ranking for agents. The Ethereum and x402 tools are listed under
+    money rails below.</p>
+    <ul class="tools">
+      <li><code>daccord_route</code><br>Rank observed tools for a task and explain the recommendation.</li>
+      <li><code>daccord_status</code><br>Inspect tracked tools, scores and guard status.</li>
+      <li><code>daccord_guard</code><br>Configure the opt-in failure-streak and repeated-call guards.</li>
+      <li><code>daccord_agent_register</code><br>Register a Hermes or A2A agent for evidence-based ranking.</li>
+      <li><code>daccord_agent_complete</code><br>Record an agent's completed work as observed evidence.</li>
+      <li><code>daccord_agent_rank</code><br>Rank registered agents by their observed track record.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="rails">
+  <div class="wrap">
+    <h2><span class="k">Money rails</span>Guarded by default, testnet by default</h2>
+    <p class="sub">An agent economy needs payment rails, but acceleration without defence
+    is just a faster way to lose money. Both of D/Accord's money modules are off unless an
+    operator turns them on, and both fail closed.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Ethereum wallet</h3>
+        <p><code>daccord_eth_status</code> reports the agent wallet's address, chain and
+        balance. <code>daccord_eth_send</code> makes plain ETH transfers — on
+        <strong>Sepolia testnet by default</strong>, disabled unless explicitly enabled,
+        and bounded by a per-transaction cap in wei.</p>
+      </div>
+      <div class="card">
+        <h3>x402 payments</h3>
+        <p><code>daccord_x402_status</code> reports the payer address, network, cap and USDC
+        balance. <code>daccord_x402_fetch</code> fetches a URL and, if the server answers
+        <strong>402 Payment Required</strong>, signs an EIP-3009 USDC payment and retries
+        once — pay-per-call for HTTP resources, on <strong>Base Sepolia by default</strong>,
+        bounded by a per-payment cap, and refusing any 402 that names a different network.</p>
+      </div>
+    </div>
+    <div class="safety">
+      <div class="card">
+        <h3>Env-only keys</h3>
+        <p>The private key is read from an environment variable at call time. It is never
+        stored by the plugin, never logged, and never returned by any tool.</p>
+      </div>
+      <div class="card">
+        <h3>Fail-closed guards</h3>
+        <p>Sending and paying each require an explicit enable flag plus a configured cap.
+        Unset, unparseable or over-cap requests are refused before anything is signed.</p>
+      </div>
+      <div class="card">
+        <h3>Core stays offline</h3>
+        <p>Scoring, routing and guards make no network requests. Only these two optional
+        modules ever touch the network, and only when an operator configures them.</p>
+      </div>
+    </div>
+    <p class="note">Full setup and safety models:
+    <a href="https://github.com/wadezigh96/daccord-hermes/blob/main/docs/ETH_WALLET.md">docs/ETH_WALLET.md</a> ·
+    <a href="https://github.com/wadezigh96/daccord-hermes/blob/main/docs/X402.md">docs/X402.md</a></p>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2><span class="k">Install</span>Pinned, reviewable, exact</h2>
+    <p class="sub">D/Accord installs into Hermes Agent from Git at an immutable pinned
+    revision — the exact commit that passed the test suite and Hermes validation:</p>
+    <div class="install"><pre>hermes plugins install wadezigh96/daccord-hermes --ref 3d8b826d861d278c6ea561ba661d95eb106e4cf7</pre></div>
+    <p class="note">This is a custom Git install, not a catalog-provenance install; review
+    the source and accept Hermes' normal install and dependency prompts. Enable the plugin
+    separately after reviewing its configuration. Requirements and validation steps are in
+    the <a href="https://github.com/wadezigh96/daccord-hermes#readme">README</a>.</p>
+  </div>
+</section>
+
+<section id="hackathon">
+  <div class="wrap">
+    <span class="badge">ETHGlobal Agentic Markets · Dec 3–10, 2026</span>
+    <h2><span class="k">Hackathon</span>Continuity Track, disclosed honestly</h2>
+    <p class="sub">D/Accord is a pre-existing project (formerly Rariflat, November 2026)
+    entered in ETHGlobal Agentic Markets under the Continuity Track. What existed before
+    the event, what was prepared ahead of it, and what is built during the event window are
+    documented separately in the repository — the rebrand, the Ethereum module and the x402
+    module are disclosed as pre-event preparation, not in-window work.</p>
+    <p class="note">Full disclosure:
+    <a href="https://github.com/wadezigh96/daccord-hermes/blob/main/docs/SUBMISSION.md">docs/SUBMISSION.md</a> ·
+    <a href="https://github.com/wadezigh96/daccord-hermes/blob/main/CHANGELOG.md">CHANGELOG.md</a></p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap row">
+    <div>D/Accord v2.2.0 · formerly Rariflat · MIT License</div>
+    <div><a href="https://github.com/wadezigh96/daccord-hermes">github.com/wadezigh96/daccord-hermes</a></div>
+  </div>
+</footer>
+
+</body>
+</html>
