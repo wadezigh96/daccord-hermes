@@ -21,7 +21,7 @@ _VERBOSE = os.getenv("DACCORD_VERBOSE", "").strip().lower() in {"1", "true", "ye
 if _VERBOSE:
     logger.setLevel(logging.INFO)
 
-OWN_TOOLS = {"daccord_route", "daccord_status", "daccord_guard", "daccord_agent_register", "daccord_agent_complete", "daccord_agent_rank", "daccord_eth_status", "daccord_eth_send"}
+OWN_TOOLS = {"daccord_route", "daccord_status", "daccord_guard", "daccord_agent_register", "daccord_agent_complete", "daccord_agent_rank", "daccord_eth_status", "daccord_eth_send", "daccord_x402_status", "daccord_x402_fetch"}
 STOP_WORDS = {"a", "an", "and", "are", "as", "at", "by", "for", "from", "how", "i", "in", "into", "is", "it", "of", "on", "or", "please", "the", "to", "use", "with", "check", "find", "do", "this", "that", "me", "my"}
 FAILURE_PREFIXES = ("error:", "error ", "failed:", "failed ", "failure:", "failure ", "command not found", "no such file or directory", "permission denied", "traceback (most recent call last)", "exception:", "timed out", "timeout:")
 _ROUTE_WEIGHTS = {"task_fit": 0.40, "reliability": 0.25, "rarity": 0.20, "restraint": 0.15}
@@ -676,6 +676,44 @@ def register(ctx):
         except eth_module.EthError as exc:
             return json.dumps({"sent": False, "error": str(exc)})
 
+    # Load the optional x402 payment module from this plugin directory.
+    # It is stdlib-only at import time; eth_account (which ships with
+    # web3) is imported lazily inside the module when a payment is
+    # actually signed.
+    x402_module = None
+    try:
+        x402_module_path = Path(__file__).with_name("x402_payments.py")
+        x402_spec = importlib.util.spec_from_file_location("daccord_x402_payments", x402_module_path)
+        if x402_spec and x402_spec.loader:
+            x402_module = importlib.util.module_from_spec(x402_spec)
+            x402_spec.loader.exec_module(x402_module)
+    except Exception as exc:
+        logger.warning("D/Accord x402 payments unavailable: %s", exc)
+
+    def x402_status(args=None, **kwargs):
+        if x402_module is None:
+            return json.dumps({"available": False, "error": "x402 payment module unavailable."})
+        try:
+            config = x402_module.load_config()
+            try:
+                w3 = x402_module.create_provider(config)
+            except x402_module.X402Error:
+                w3 = None  # Balance reporting is best-effort; config still reports.
+            return json.dumps(x402_module.get_status(config, w3))
+        except x402_module.X402Error as exc:
+            return json.dumps({"available": False, "error": str(exc)})
+
+    def x402_fetch(args, **kwargs):
+        args = args if isinstance(args, dict) else {}
+        if x402_module is None:
+            return json.dumps({"paid": False, "error": "x402 payment module unavailable."})
+        try:
+            config = x402_module.load_config()
+            return json.dumps(x402_module.fetch_resource(
+                config, args.get("url"), args.get("method", "GET"), args.get("json_body")))
+        except x402_module.X402Error as exc:
+            return json.dumps({"paid": False, "error": str(exc)})
+
     def agent_register(args, **kwargs):
         args = args if isinstance(args, dict) else {}
         if agent_registry is None:
@@ -856,6 +894,12 @@ def register(ctx):
     ctx.register_tool(name="daccord_eth_send", toolset="daccord",
         schema={"name": "daccord_eth_send", "description": "Send ETH from the operator-configured D/Accord wallet. Refused unless the operator has set DACCORD_ETH_PRIVATE_KEY, DACCORD_ETH_SEND_ENABLED=true, and a DACCORD_ETH_MAX_SEND_WEI per-transaction cap. Amounts are in wei.", "parameters": {"type": "object", "properties": {"to": {"type": "string"}, "value_wei": {"type": "string"}}, "required": ["to", "value_wei"]}},
         handler=eth_send)
+    ctx.register_tool(name="daccord_x402_status", toolset="daccord",
+        schema={"name": "daccord_x402_status", "description": "Show the D/Accord x402 payment status: payer address, configured network and chain, USDC contract, whether payments are enabled, the per-payment cap, and the USDC balance when the RPC is reachable. Read-only. Configured only through environment variables (see docs/X402.md); Base Sepolia testnet is the default network.", "parameters": {"type": "object", "properties": {}}},
+        handler=x402_status)
+    ctx.register_tool(name="daccord_x402_fetch", toolset="daccord",
+        schema={"name": "daccord_x402_fetch", "description": "Fetch an http(s) URL, paying an x402 'exact' USDC payment if the server answers 402 Payment Required. Refused before signing unless the operator has set DACCORD_ETH_PRIVATE_KEY, DACCORD_X402_ENABLED=true, and a DACCORD_X402_MAX_AMOUNT_USDC per-payment cap, and the 402's network matches DACCORD_X402_NETWORK. Non-402 responses are returned unpaid.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "method": {"type": "string", "enum": ["GET", "POST"]}, "json_body": {"type": "object"}}, "required": ["url"]}},
+        handler=x402_fetch)
 
     def on_pre_tool(tool_name, args=None, **kwargs):
         tool = str(tool_name or "")
