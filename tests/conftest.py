@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 @pytest.fixture
 def rf(tmp_path, monkeypatch):
     monkeypatch.setenv("DACCORD_DATA_DIR", str(tmp_path))
-    for k in ("DACCORD_GUARD", "DACCORD_LEARN_ARGS", "DACCORD_FAIL_STREAK", "DACCORD_COOLDOWN", "DACCORD_LOOP_REPEAT", "DACCORD_LOOP_WINDOW"):
+    for k in ("DACCORD_GUARD", "DACCORD_LEARN_ARGS", "DACCORD_FAIL_STREAK", "DACCORD_COOLDOWN", "DACCORD_LOOP_REPEAT", "DACCORD_LOOP_WINDOW", "DACCORD_ETH_RPC_URL", "DACCORD_ETH_PRIVATE_KEY", "DACCORD_ETH_SEND_ENABLED", "DACCORD_ETH_MAX_SEND_WEI"):
         monkeypatch.delenv(k, raising=False)
     spec = importlib.util.spec_from_file_location("daccord_plugin", ROOT / "__init__.py")
     mod = importlib.util.module_from_spec(spec)

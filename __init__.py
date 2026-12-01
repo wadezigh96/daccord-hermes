@@ -21,7 +21,7 @@ _VERBOSE = os.getenv("DACCORD_VERBOSE", "").strip().lower() in {"1", "true", "ye
 if _VERBOSE:
     logger.setLevel(logging.INFO)
 
-OWN_TOOLS = {"daccord_route", "daccord_status", "daccord_guard", "daccord_agent_register", "daccord_agent_complete", "daccord_agent_rank"}
+OWN_TOOLS = {"daccord_route", "daccord_status", "daccord_guard", "daccord_agent_register", "daccord_agent_complete", "daccord_agent_rank", "daccord_eth_status", "daccord_eth_send"}
 STOP_WORDS = {"a", "an", "and", "are", "as", "at", "by", "for", "from", "how", "i", "in", "into", "is", "it", "of", "on", "or", "please", "the", "to", "use", "with", "check", "find", "do", "this", "that", "me", "my"}
 FAILURE_PREFIXES = ("error:", "error ", "failed:", "failed ", "failure:", "failure ", "command not found", "no such file or directory", "permission denied", "traceback (most recent call last)", "exception:", "timed out", "timeout:")
 _ROUTE_WEIGHTS = {"task_fit": 0.40, "reliability": 0.25, "rarity": 0.20, "restraint": 0.15}
@@ -639,6 +639,43 @@ def register(ctx):
     except Exception as exc:
         logger.warning("D/Accord agent ranking unavailable: %s", exc)
 
+    # Load the optional Ethereum wallet module from this plugin directory.
+    # It is stdlib-only at import time; the web3 dependency is imported
+    # lazily inside the module when a tool is actually called.
+    eth_module = None
+    try:
+        eth_module_path = Path(__file__).with_name("eth_wallet.py")
+        eth_spec = importlib.util.spec_from_file_location("daccord_eth_wallet", eth_module_path)
+        if eth_spec and eth_spec.loader:
+            eth_module = importlib.util.module_from_spec(eth_spec)
+            eth_spec.loader.exec_module(eth_module)
+    except Exception as exc:
+        logger.warning("D/Accord Ethereum wallet unavailable: %s", exc)
+
+    def _eth_provider():
+        """Return (config, provider) or raise the module's safe EthError."""
+        config = eth_module.load_config()
+        return config, eth_module.create_provider(config)
+
+    def eth_status(args=None, **kwargs):
+        if eth_module is None:
+            return json.dumps({"available": False, "error": "Ethereum wallet module unavailable."})
+        try:
+            config, w3 = _eth_provider()
+            return json.dumps(eth_module.get_status(w3, config))
+        except eth_module.EthError as exc:
+            return json.dumps({"available": False, "error": str(exc)})
+
+    def eth_send(args, **kwargs):
+        args = args if isinstance(args, dict) else {}
+        if eth_module is None:
+            return json.dumps({"sent": False, "error": "Ethereum wallet module unavailable."})
+        try:
+            config, w3 = _eth_provider()
+            return json.dumps(eth_module.send_eth(w3, config, args.get("to"), args.get("value_wei")))
+        except eth_module.EthError as exc:
+            return json.dumps({"sent": False, "error": str(exc)})
+
     def agent_register(args, **kwargs):
         args = args if isinstance(args, dict) else {}
         if agent_registry is None:
@@ -813,6 +850,12 @@ def register(ctx):
     ctx.register_tool(name="daccord_guard", toolset="daccord",
         schema={"name": "daccord_guard", "description": "Inspect whether the opt-in D/Accord guard would block a tool.", "parameters": {"type": "object", "properties": {"tool": {"type": "string"}}, "required": ["tool"]}},
         handler=guard_check)
+    ctx.register_tool(name="daccord_eth_status", toolset="daccord",
+        schema={"name": "daccord_eth_status", "description": "Show the D/Accord Ethereum wallet status: configured address, actual chain reached, and ETH balance. Read-only. The wallet is configured only through environment variables (see docs/ETH_WALLET.md); Sepolia testnet is the default chain.", "parameters": {"type": "object", "properties": {}}},
+        handler=eth_status)
+    ctx.register_tool(name="daccord_eth_send", toolset="daccord",
+        schema={"name": "daccord_eth_send", "description": "Send ETH from the operator-configured D/Accord wallet. Refused unless the operator has set DACCORD_ETH_PRIVATE_KEY, DACCORD_ETH_SEND_ENABLED=true, and a DACCORD_ETH_MAX_SEND_WEI per-transaction cap. Amounts are in wei.", "parameters": {"type": "object", "properties": {"to": {"type": "string"}, "value_wei": {"type": "string"}}, "required": ["to", "value_wei"]}},
+        handler=eth_send)
 
     def on_pre_tool(tool_name, args=None, **kwargs):
         tool = str(tool_name or "")
