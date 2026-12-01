@@ -1,6 +1,6 @@
-# Rariflat 2.0.0
+# D/Accord 2.0.0 (formerly Rariflat)
 
-Rariflat adds live status characters, evidence-based tool and Hermes/A2A agent ranking, observed completion metrics, and an **opt-in** failure-streak / repeated-call guard to Hermes Agent.
+D/Accord — defensive acceleration for the agent economy. It adds live status characters, evidence-based tool and Hermes/A2A agent ranking, observed completion metrics, and an **opt-in** failure-streak / repeated-call guard to Hermes Agent. Internal plugin and tool identifiers keep the `rariflat` prefix for install compatibility.
 
 It is designed to make tool activity easier to understand, help operators compare tools using observed outcomes, and surface repeated-call or failure patterns without silently taking over agent execution.
 
