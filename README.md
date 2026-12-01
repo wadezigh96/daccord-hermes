@@ -1,4 +1,4 @@
-# D/Accord 2.1.0 (formerly Rariflat)
+# D/Accord 2.2.0 (formerly Rariflat)
 
 D/Accord — defensive acceleration for the agent economy. It adds live status characters, evidence-based tool and Hermes/A2A agent ranking, observed completion metrics, and an **opt-in** failure-streak / repeated-call guard to Hermes Agent. Since the D/Accord rebrand, plugin and tool identifiers use the `daccord` prefix throughout — tool names, the `/daccord` command, environment variables, and storage paths; releases before the rebrand used the `rariflat` prefix.
 
@@ -141,13 +141,17 @@ The Desktop UI is provided in `desktop/plugin.js` and listens for the plugin eve
 
 Two tools give the agent a small, operator-gated Ethereum wallet: `daccord_eth_status` (address, chain, balance) and `daccord_eth_send` (plain ETH transfers, in wei). They are off by default and configured only through environment variables — the key is never stored by the plugin, sending requires an explicit enable flag plus a per-transaction cap, and the default chain is Sepolia testnet. The `web3` package is an optional dependency; without it the plugin works normally and these tools report unavailable. Full setup and the safety model: [docs/ETH_WALLET.md](docs/ETH_WALLET.md).
 
+### 8. Optional x402 payment tools
+
+Two tools let the agent pay for HTTP resources that charge per call under the [x402](https://www.x402.org) protocol: `daccord_x402_status` (payer address, network, cap, USDC balance) and `daccord_x402_fetch` (fetch a URL; if the server answers `402 Payment Required`, sign an EIP-3009 USDC payment under the operator's guards and retry once with the `X-PAYMENT` header). Paying is off by default and configured only through environment variables — it reuses the Ethereum wallet key, requires an explicit enable flag plus a per-payment cap in USDC, refuses any 402 whose network differs from the configured one, and defaults to Base Sepolia testnet (Base mainnet only when explicitly selected). Signing uses `eth_account`, which ships with the optional `web3` package; without it the plugin works normally and payments report unavailable. Full setup and the safety model: [docs/X402.md](docs/X402.md).
+
 ## Data handling and reset
 
 - Scores are stored locally at `<active HERMES_HOME>/plugin-data/daccord/scores.json` through Hermes' profile-aware `plugin_data_dir()` API, unless `DACCORD_DATA_DIR` is set.
 - Tool arguments are inspected in memory to learn non-secret task tokens and build repeated-call fingerprints.
 - Credential-like fields and recognized inline secret patterns are filtered before token learning and fingerprinting. No raw arguments or credentials are intentionally persisted.
 - Set `DACCORD_LEARN_ARGS=0` to disable argument-token learning; repeated-call fingerprints remain local and continue to exclude recognized credential fields.
-- The core scoring, routing, and guard features do not initiate network requests, telemetry, or subprocess execution. The only exception is the optional Ethereum wallet tools (section 7): when an operator configures them, they contact the single configured RPC endpoint; they are inactive otherwise.
+- The core scoring, routing, and guard features do not initiate network requests, telemetry, or subprocess execution. The only exceptions are the optional Ethereum wallet tools (section 7) and x402 payment tools (section 8): when an operator configures them, the wallet tools contact the single configured RPC endpoint, and `daccord_x402_fetch` contacts the URL it is asked to fetch (and the configured Base RPC endpoint for balance reporting); they are inactive otherwise.
 - Review your own tool payloads and environment before enabling plugins; pattern-based redaction cannot guarantee detection of every possible secret format.
 - Clear learned scores with:
 
@@ -191,13 +195,16 @@ and what is new are documented separately and honestly:
 - **Pre-event preparation (1 December 2026, before the event window):**
   the rebrand from Rariflat to D/Accord (repository, plugin identifiers,
   docs) and Ethereum wallet module v1 (`daccord_eth_status`,
-  `daccord_eth_send`). This work landed before the hackathon window and
+  `daccord_eth_send`), followed the same day by the x402 payment module
+  (`daccord_x402_status`, `daccord_x402_fetch`, released as v2.2.0).
+  This work landed before the hackathon window and
   is **not** presented as work developed during the event.
 - **In-window work (3–10 December 2026):** the substantive extension
   developed during the event will be recorded, dated, in
   [CHANGELOG.md](CHANGELOG.md) under its event-window section, and in
   this repository's commit history.
-- **AI assistance:** the rebrand and the Ethereum wallet module were
+- **AI assistance:** the rebrand, the Ethereum wallet module, and the
+  x402 payment module were
   built with an AI coding assistant (Muse) under the project owner's
   direction; the full disclosure is in
   [docs/SUBMISSION.md](docs/SUBMISSION.md#ai-assistance-disclosure).

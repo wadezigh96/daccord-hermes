@@ -12,6 +12,20 @@ Nothing in this section existed before the window opened._
 
 ## Pre-event preparation — 1 December 2026 (before the event window)
 
+- Released **D/Accord v2.2.0**: added the x402 payment module
+  (`x402_payments.py`) with `daccord_x402_status` and
+  `daccord_x402_fetch` — an HTTP 402 pay-per-call client for the
+  x402 `exact` scheme (EIP-3009 USDC authorization signed locally via
+  EIP-712, paid retry with an `X-PAYMENT` header). Payments are
+  disabled by default and refused before signing unless the operator
+  sets the shared `DACCORD_ETH_PRIVATE_KEY`, `DACCORD_X402_ENABLED=true`,
+  and a `DACCORD_X402_MAX_AMOUNT_USDC` per-payment cap; a requirement
+  on any network other than the configured one is refused, and the
+  default network is Base Sepolia testnet (Base mainnet only when
+  explicitly selected). `eth_account` is a lazy optional dependency;
+  HTTP and signing are fully mocked in `tests/test_x402_payments.py`.
+  Documented in docs/X402.md and README section 8. This is still
+  pre-event preparation, not in-window work.
 - Released the rebrand and the Ethereum wallet module together as
   **D/Accord v2.1.0** (the prior state was 2.0.0): version bumped in
   the plugin manifest, the catalog draft, and the README, with a

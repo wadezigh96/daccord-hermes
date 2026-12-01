@@ -11,7 +11,10 @@ Track. Disclosures required by the ETHGlobal rules:
   repository. Prior-state baseline commit:
   `3008a9de31b1812647f20a37e5bbe6efa6692b31` (1 December 2026).
 - **Pre-event preparation (1 December 2026, before the window):** the
-  D/Accord rebrand and Ethereum wallet module v1. Disclosed as
+  D/Accord rebrand and Ethereum wallet module v1, followed the same
+  day by the x402 payment module (`x402_payments.py`:
+  `daccord_x402_status`, `daccord_x402_fetch`), released together as
+  v2.2.0. Disclosed as
   preparation, not as in-window work.
 - **In-window work (3–10 December 2026):** recorded, dated, in
   [CHANGELOG.md](../CHANGELOG.md) and in the commit history. Only that
@@ -19,13 +22,16 @@ Track. Disclosures required by the ETHGlobal rules:
 
 ### AI assistance disclosure
 
-The 1 December 2026 rebrand and the Ethereum wallet module were built
+The 1 December 2026 rebrand, the Ethereum wallet module, and the x402
+payment module were built
 with an AI coding assistant (Muse) under the project owner's direction
 and review. Parts it touched: the identifier rename across code,
 manifests, tests, and documentation; the `eth_wallet.py` module and its
 tool registration in `__init__.py`; the mocked-provider unit tests in
-`tests/test_eth_wallet.py`; and the wallet and disclosure documentation
-(`docs/ETH_WALLET.md`, `CHANGELOG.md`, and the hackathon sections of the
+`tests/test_eth_wallet.py`; the `x402_payments.py` module, its tool
+registration, and its mocked-HTTP unit tests in
+`tests/test_x402_payments.py`; and the wallet, x402, and disclosure documentation
+(`docs/ETH_WALLET.md`, `docs/X402.md`, `CHANGELOG.md`, and the hackathon sections of the
 README and this file). Design decisions, safety model, and final review
 are the owner's.
 
