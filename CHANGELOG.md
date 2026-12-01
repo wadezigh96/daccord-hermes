@@ -12,6 +12,12 @@ Nothing in this section existed before the window opened._
 
 ## Pre-event preparation — 1 December 2026 (before the event window)
 
+- Released the rebrand and the Ethereum wallet module together as
+  **D/Accord v2.1.0** (the prior state was 2.0.0): version bumped in
+  the plugin manifest, the catalog draft, and the README, with a
+  documentation finishing pass (the demo script now covers
+  `daccord_eth_status`). This is still pre-event preparation, not
+  in-window work.
 - Rebranded the project from Rariflat to D/Accord: repository name,
   plugin and tool identifiers (`daccord_*` tools, `/daccord` command,
   `DACCORD_*` environment variables), Desktop pane, catalog draft, and

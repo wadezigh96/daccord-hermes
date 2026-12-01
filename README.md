@@ -1,4 +1,4 @@
-# D/Accord 2.0.0 (formerly Rariflat)
+# D/Accord 2.1.0 (formerly Rariflat)
 
 D/Accord — defensive acceleration for the agent economy. It adds live status characters, evidence-based tool and Hermes/A2A agent ranking, observed completion metrics, and an **opt-in** failure-streak / repeated-call guard to Hermes Agent. Since the D/Accord rebrand, plugin and tool identifiers use the `daccord` prefix throughout — tool names, the `/daccord` command, environment variables, and storage paths; releases before the rebrand used the `rariflat` prefix.
 

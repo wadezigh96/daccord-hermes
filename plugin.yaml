@@ -1,5 +1,5 @@
 name: daccord
-version: "2.0.0"
+version: "2.1.0"
 description: Live tool-call status, reliability scoring, task-aware recommendations using measured rarity and restraint, evidence-based Hermes/A2A agent ranking, an opt-in failure-streak and repeated-call loop guard, and optional operator-gated Ethereum wallet tools (status and capped ETH sends, Sepolia by default).
 manifest_version: 2
 api_version: 1
