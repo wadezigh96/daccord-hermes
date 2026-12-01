@@ -44,7 +44,7 @@ Each recommendation includes the measured factor values, use/repeat counts, and 
 The D/Accord catalog entry has been merged, but the upstream Hermes catalog currently pins an older revision that declares only three tools and two hooks. The current branch contains eight tools and four hooks. Until a separate SHA-bump PR is reviewed and merged upstream, install this exact branch commit as a custom source:
 
 ```bash
-hermes plugins install wadezigh96/daccord-hermes --ref 770841abcf47ce831ef3d3035926862161034720
+hermes plugins install wadezigh96/daccord-hermes --ref bf3c6e63dadf78ba2bc39e405ad90c3483ce3eec
 ```
 
 The `--ref` value is the immutable 40-character SHA for the exact plugin source revision that passed the branch test suite and official Hermes validation. This is a custom Git install, not a catalog-provenance install; review the source and accept Hermes' normal install/enable prompts. The command uses Hermes' documented Git installation flow and does not request automatic enablement. Review and accept any dependency-consent prompt shown by Hermes. Enable the plugin separately only after reviewing its configuration and deciding to activate it. For future source changes, update this pin only after the exact commit has passed tests and Hermes validation. Users installing by catalog name will receive the upstream catalog's currently reviewed older pin until its separate SHA-bump PR is merged.
