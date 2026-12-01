@@ -1,4 +1,4 @@
-"""Rariflat — status characters, reliability-aware routing, and opt-in loop guard."""
+"""D/Accord — status characters, reliability-aware routing, and opt-in loop guard."""
 from __future__ import annotations
 
 import atexit
@@ -16,12 +16,12 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-logger = logging.getLogger("rariflat")
-_VERBOSE = os.getenv("RARIFLAT_VERBOSE", "").strip().lower() in {"1", "true", "yes", "on"}
+logger = logging.getLogger("daccord")
+_VERBOSE = os.getenv("DACCORD_VERBOSE", "").strip().lower() in {"1", "true", "yes", "on"}
 if _VERBOSE:
     logger.setLevel(logging.INFO)
 
-OWN_TOOLS = {"rariflat_route", "rariflat_status", "rariflat_guard", "rariflat_agent_register", "rariflat_agent_complete", "rariflat_agent_rank"}
+OWN_TOOLS = {"daccord_route", "daccord_status", "daccord_guard", "daccord_agent_register", "daccord_agent_complete", "daccord_agent_rank"}
 STOP_WORDS = {"a", "an", "and", "are", "as", "at", "by", "for", "from", "how", "i", "in", "into", "is", "it", "of", "on", "or", "please", "the", "to", "use", "with", "check", "find", "do", "this", "that", "me", "my"}
 FAILURE_PREFIXES = ("error:", "error ", "failed:", "failed ", "failure:", "failure ", "command not found", "no such file or directory", "permission denied", "traceback (most recent call last)", "exception:", "timed out", "timeout:")
 _ROUTE_WEIGHTS = {"task_fit": 0.40, "reliability": 0.25, "rarity": 0.20, "restraint": 0.15}
@@ -132,7 +132,7 @@ def _safe_fingerprint_value(value: Any) -> Any:
 
 def _learn_args_enabled() -> bool:
     """Whether argument text may contribute task tokens to local recommendations."""
-    return os.getenv("RARIFLAT_LEARN_ARGS", "1").strip().lower() not in {"0", "false", "no", "off"}
+    return os.getenv("DACCORD_LEARN_ARGS", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def _get_character(tool_name: str) -> dict:
@@ -266,14 +266,14 @@ class Store:
     """Thread-safe local score store with atomic writes and corruption quarantine."""
     def __init__(self, data_dir: Path | str | Callable[[], Path] | None = None):
         self._data_dir_provider = data_dir if callable(data_dir) else None
-        configured = None if self._data_dir_provider else (data_dir or os.getenv("RARIFLAT_DATA_DIR"))
+        configured = None if self._data_dir_provider else (data_dir or os.getenv("DACCORD_DATA_DIR"))
         if self._data_dir_provider:
             self.data_dir = Path(self._data_dir_provider()).expanduser()
         else:
-            self.data_dir = Path(configured).expanduser() if configured else Path.home() / ".hermes" / "plugin-data" / "rariflat"
+            self.data_dir = Path(configured).expanduser() if configured else Path.home() / ".hermes" / "plugin-data" / "daccord"
         self.path = self.data_dir / "scores.json"
         self.tools: dict[str, dict] = {}
-        self.guard_enabled = os.getenv("RARIFLAT_GUARD", "").strip().lower() in {"1", "true", "yes", "on"}
+        self.guard_enabled = os.getenv("DACCORD_GUARD", "").strip().lower() in {"1", "true", "yes", "on"}
         self._lock = threading.RLock()
         self._last_save = 0.0
         self._recent_calls: dict[str, list[float]] = {}
@@ -295,7 +295,7 @@ class Store:
         self.path = next_dir / "scores.json"
         self.tools = {}
         self._recent_calls.clear()
-        self.guard_enabled = os.getenv("RARIFLAT_GUARD", "").strip().lower() in {"1", "true", "yes", "on"}
+        self.guard_enabled = os.getenv("DACCORD_GUARD", "").strip().lower() in {"1", "true", "yes", "on"}
         self.sessions_started = 0
         self.first_session_at = None
         self.last_session_at = None
@@ -325,7 +325,7 @@ class Store:
                             item["repeated_calls"] = 0
                             item["recent_events"] = []
                 if isinstance(data, dict) and "tools" in data:
-                    if "RARIFLAT_GUARD" not in os.environ and isinstance(data.get("guard_enabled"), bool):
+                    if "DACCORD_GUARD" not in os.environ and isinstance(data.get("guard_enabled"), bool):
                         self.guard_enabled = data["guard_enabled"]
                     self.sessions_started = max(0, int(data.get("sessions_started", 0)))
                     self.first_session_at = data.get("first_session_at")
@@ -334,9 +334,9 @@ class Store:
                 damaged = self.path.with_name(f"scores.json.corrupt-{int(time.time() * 1000)}")
                 try:
                     self.path.replace(damaged)
-                    logger.warning("Rariflat quarantined corrupt score data: %s", exc)
+                    logger.warning("D/Accord quarantined corrupt score data: %s", exc)
                 except OSError:
-                    logger.warning("Rariflat could not quarantine corrupt score data: %s", exc)
+                    logger.warning("D/Accord could not quarantine corrupt score data: %s", exc)
 
     def record_session_start(self, timestamp: float | None = None) -> None:
         """Record a plugin runtime start; this is not an account-login signal."""
@@ -357,8 +357,8 @@ class Store:
 
     def loop_detected(self, tool: str, args: Any, now: float | None = None) -> bool:
         try:
-            repeats = max(0, int(os.getenv("RARIFLAT_LOOP_REPEAT", "0")))
-            window = max(1, int(os.getenv("RARIFLAT_LOOP_WINDOW", "30")))
+            repeats = max(0, int(os.getenv("DACCORD_LOOP_REPEAT", "0")))
+            window = max(1, int(os.getenv("DACCORD_LOOP_WINDOW", "30")))
         except ValueError:
             return False
         if repeats < 2:
@@ -472,7 +472,7 @@ class Store:
                 os.replace(tmp_name, self.path)
                 self._last_save = now
             except OSError as exc:
-                logger.warning("Rariflat could not save scores: %s", exc)
+                logger.warning("D/Accord could not save scores: %s", exc)
             finally:
                 if tmp_name and os.path.exists(tmp_name):
                     try:
@@ -502,9 +502,9 @@ def _reset_for_tests(data_dir: Path | str | None = None) -> None:
 def _emit(phase: str, tool: str, success: bool | None = None, reason: str = "") -> None:
     try:
         from hermes_cli.plugin_events import broadcast_plugin_event
-        broadcast_plugin_event("rariflat", "tool", {"phase": phase, "tool": str(tool), "success": success, "reason": reason})
+        broadcast_plugin_event("daccord", "tool", {"phase": phase, "tool": str(tool), "success": success, "reason": reason})
     except Exception as exc:
-        logger.debug("Rariflat desktop event unavailable: %s", exc)
+        logger.debug("D/Accord desktop event unavailable: %s", exc)
 
 
 def _route_event_payload(recommended: list[dict]) -> dict:
@@ -559,9 +559,9 @@ def _emit_route(recommended: list[dict]) -> None:
     """Send only aggregate route metadata to the optional local Desktop pane."""
     try:
         from hermes_cli.plugin_events import broadcast_plugin_event
-        broadcast_plugin_event("rariflat", "route", _route_event_payload(recommended))
+        broadcast_plugin_event("daccord", "route", _route_event_payload(recommended))
     except Exception as exc:
-        logger.debug("Rariflat Desktop route event unavailable: %s", exc)
+        logger.debug("D/Accord Desktop route event unavailable: %s", exc)
 
 
 
@@ -594,33 +594,33 @@ def _emit_agent_rank(recommended: list[dict]) -> None:
                 "status": str(item.get("status") or "")[:60],
                 "evidence": str(item.get("evidence") or "")[:60],
             })
-        broadcast_plugin_event("rariflat", "agent_rank", {"recommended": rows})
+        broadcast_plugin_event("daccord", "agent_rank", {"recommended": rows})
     except Exception as exc:
-        logger.debug("Rariflat agent ranking Desktop event unavailable: %s", exc)
+        logger.debug("D/Accord agent ranking Desktop event unavailable: %s", exc)
 
 
 def _guard_threshold() -> int:
     try:
-        return max(1, min(100, int(os.getenv("RARIFLAT_FAIL_STREAK", "3"))))
+        return max(1, min(100, int(os.getenv("DACCORD_FAIL_STREAK", "3"))))
     except ValueError:
         return 3
 
 
 def _cooldown() -> int:
     try:
-        return max(0, min(3600, int(os.getenv("RARIFLAT_COOLDOWN", "30"))))
+        return max(0, min(3600, int(os.getenv("DACCORD_COOLDOWN", "30"))))
     except ValueError:
         return 30
 
 
 def _is_own_tool(tool_name: str) -> bool:
-    return tool_name in OWN_TOOLS or tool_name.startswith("rariflat_")
+    return tool_name in OWN_TOOLS or tool_name.startswith("daccord_")
 
 
 def register(ctx):
-    if not os.getenv("RARIFLAT_DATA_DIR"):
+    if not os.getenv("DACCORD_DATA_DIR"):
         from plugins.plugin_storage import plugin_data_dir
-        store = _get_store(lambda: plugin_data_dir("rariflat"))
+        store = _get_store(lambda: plugin_data_dir("daccord"))
     else:
         store = _get_store()
     store.record_session_start()
@@ -630,14 +630,14 @@ def register(ctx):
     agent_registry = None
     try:
         agent_module_path = Path(__file__).with_name("agent_ranking.py")
-        agent_spec = importlib.util.spec_from_file_location("rariflat_agent_ranking", agent_module_path)
+        agent_spec = importlib.util.spec_from_file_location("daccord_agent_ranking", agent_module_path)
         if agent_spec and agent_spec.loader:
             agent_module = importlib.util.module_from_spec(agent_spec)
             agent_spec.loader.exec_module(agent_module)
             # Follow Hermes' active profile-scoped plugin data directory.
             agent_registry = agent_module.AgentRegistry(store.current_data_dir)
     except Exception as exc:
-        logger.warning("Rariflat agent ranking unavailable: %s", exc)
+        logger.warning("D/Accord agent ranking unavailable: %s", exc)
 
     def agent_register(args, **kwargs):
         args = args if isinstance(args, dict) else {}
@@ -728,7 +728,7 @@ def register(ctx):
             agent_registry.record(agent_id, task, success, duration_seconds=duration)
             _emit_agent_rank(agent_registry.rank(""))
         except (TypeError, ValueError, RuntimeError) as exc:
-            logger.warning("Rariflat could not record subagent completion: %s", exc)
+            logger.warning("D/Accord could not record subagent completion: %s", exc)
         return None
 
     def route_skills(args, **kwargs):
@@ -745,7 +745,7 @@ def register(ctx):
             "recommended": recommended,
             "best": best,
             "message": (
-                f"Rariflat recommends observed tool {best}; it does not dispatch tasks to agents."
+                f"D/Accord recommends observed tool {best}; it does not dispatch tasks to agents."
                 if best else "No tool history yet."
             ),
         })
@@ -784,8 +784,8 @@ def register(ctx):
         return json.dumps({"tool": tool, "guard_enabled": snapshot["guard_enabled"], "fail_streak": streak, "blocked": blocked,
                            "message": f"{tool} would be blocked." if blocked else f"{tool} is allowed."})
 
-    ctx.register_tool(name="rariflat_agent_register", toolset="rariflat",
-        schema={"name": "rariflat_agent_register", "description": "Register a Hermes catalog agent or A2A agent for local ranking. Does not install, connect, fetch remote cards, or execute agents.", "parameters": {"type": "object", "properties": {
+    ctx.register_tool(name="daccord_agent_register", toolset="daccord",
+        schema={"name": "daccord_agent_register", "description": "Register a Hermes catalog agent or A2A agent for local ranking. Does not install, connect, fetch remote cards, or execute agents.", "parameters": {"type": "object", "properties": {
             "agent_id": {"type": "string"}, "name": {"type": "string"},
             "kind": {"type": "string", "enum": ["hermes", "a2a"]},
             "capabilities": {"type": "array", "items": {"type": "string"}},
@@ -793,25 +793,25 @@ def register(ctx):
             "install_ref": {"type": "string"}, "description": {"type": "string"}},
             "required": ["agent_id", "name", "kind", "capabilities", "source"]}},
         handler=agent_register)
-    ctx.register_tool(name="rariflat_agent_complete", toolset="rariflat",
-        schema={"name": "rariflat_agent_complete", "description": "Record a real completed agent task outcome to update observed performance rates. Call only after completion.", "parameters": {"type": "object", "properties": {
+    ctx.register_tool(name="daccord_agent_complete", toolset="daccord",
+        schema={"name": "daccord_agent_complete", "description": "Record a real completed agent task outcome to update observed performance rates. Call only after completion.", "parameters": {"type": "object", "properties": {
             "agent_id": {"type": "string"}, "task": {"type": "string"},
             "success": {"type": "boolean"}, "quality": {"type": "number"},
             "duration_seconds": {"type": "number"}},
             "required": ["agent_id", "task", "success"]}},
         handler=agent_complete)
-    ctx.register_tool(name="rariflat_agent_rank", toolset="rariflat",
-        schema={"name": "rariflat_agent_rank", "description": "Rank registered Hermes and A2A agents by requested task fit and observed completed-task performance. Advisory only; no dispatch or installation.", "parameters": {"type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"]}},
+    ctx.register_tool(name="daccord_agent_rank", toolset="daccord",
+        schema={"name": "daccord_agent_rank", "description": "Rank registered Hermes and A2A agents by requested task fit and observed completed-task performance. Advisory only; no dispatch or installation.", "parameters": {"type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"]}},
         handler=agent_rank)
 
-    ctx.register_tool(name="rariflat_route", toolset="rariflat",
-        schema={"name": "rariflat_route", "description": "Rank previously observed Hermes tools using task fit, reliability, rarity, and restraint. Advisory only; does not dispatch tasks to agents or index installed skills.", "parameters": {"type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"]}},
+    ctx.register_tool(name="daccord_route", toolset="daccord",
+        schema={"name": "daccord_route", "description": "Rank previously observed Hermes tools using task fit, reliability, rarity, and restraint. Advisory only; does not dispatch tasks to agents or index installed skills.", "parameters": {"type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"]}},
         handler=route_skills)
-    ctx.register_tool(name="rariflat_status", toolset="rariflat",
-        schema={"name": "rariflat_status", "description": "Show Rariflat tool reliability and guard status.", "parameters": {"type": "object", "properties": {}}},
+    ctx.register_tool(name="daccord_status", toolset="daccord",
+        schema={"name": "daccord_status", "description": "Show D/Accord tool reliability and guard status.", "parameters": {"type": "object", "properties": {}}},
         handler=get_status)
-    ctx.register_tool(name="rariflat_guard", toolset="rariflat",
-        schema={"name": "rariflat_guard", "description": "Inspect whether the opt-in Rariflat guard would block a tool.", "parameters": {"type": "object", "properties": {"tool": {"type": "string"}}, "required": ["tool"]}},
+    ctx.register_tool(name="daccord_guard", toolset="daccord",
+        schema={"name": "daccord_guard", "description": "Inspect whether the opt-in D/Accord guard would block a tool.", "parameters": {"type": "object", "properties": {"tool": {"type": "string"}}, "required": ["tool"]}},
         handler=guard_check)
 
     def on_pre_tool(tool_name, args=None, **kwargs):
@@ -832,7 +832,7 @@ def register(ctx):
         looped = store.loop_detected(tool, args) if store.guard_enabled else False
         if store.guard_enabled and (streak >= _guard_threshold() or looped):
             reason = "repeated identical calls" if looped else f"{streak} consecutive failures"
-            message = f"Rariflat guard blocked {tool}: {reason}."
+            message = f"D/Accord guard blocked {tool}: {reason}."
             _emit("blocked", tool, False, message)
             logger.warning(message)
             return {"action": "block", "message": message}
@@ -867,17 +867,17 @@ def register(ctx):
         if command in {"guard on", "guard off"}:
             enabled = command == "guard on"
             store.set_guard(enabled)
-            return "Rariflat guard ON." if enabled else "Rariflat guard OFF."
+            return "D/Accord guard ON." if enabled else "D/Accord guard OFF."
         if command == "reset":
             with store._lock:
                 store._refresh_profile()
                 store.tools.clear()
                 store._recent_calls.clear()
             store.save(force=True)
-            return "Rariflat scores cleared."
+            return "D/Accord scores cleared."
         snapshot = store.snapshot()
         tools = snapshot["tools"]
-        lines = ["Rariflat — Tool Reliability", f"Guard: {'ON' if snapshot['guard_enabled'] else 'OFF'}"]
+        lines = ["D/Accord — Tool Reliability", f"Guard: {'ON' if snapshot['guard_enabled'] else 'OFF'}"]
         if not tools:
             lines.append("No tools tracked yet. Make some calls!")
         else:
@@ -885,7 +885,7 @@ def register(ctx):
                 lines.append(f"{i}. {name} · success {data.get('successes', 0)}/{data.get('uses', 0)} · fail streak {data.get('fail_streak', 0)}")
         return "\n".join(lines)
 
-    ctx.register_command(name="rariflat", handler=status_cmd, description="Show Rariflat reliability and guard status")
+    ctx.register_command(name="daccord", handler=status_cmd, description="Show D/Accord reliability and guard status")
 
 
 atexit.register(lambda: _get_store().save(force=True))

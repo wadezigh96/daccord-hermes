@@ -19,10 +19,10 @@ test('inline Desktop normalizers match the tested Node event contract', () => {
   const runtimeSource = pluginSource
     .replace(/^\s*import\b.*$/gm, '')
     .replace(/export default \{[\s\S]*$/, '')
-    + '\nglobalThis.__rariflat = { getEvidenceStatus, normalizeRouteEvent, normalizeToolEvent }'
+    + '\nglobalThis.__daccord = { getEvidenceStatus, normalizeRouteEvent, normalizeToolEvent }'
   const sandbox = {}
   runInNewContext(runtimeSource, sandbox)
-  const runtime = sandbox.__rariflat
+  const runtime = sandbox.__daccord
 
   const toolCases = [
     null,
@@ -169,7 +169,7 @@ test('keeps display counts consistent when the event marks saturation', () => {
 
 test('Desktop pane exposes live Hermes and A2A agent tier rankings', () => {
   assert.match(pluginSource, /function AgentRankingCard\(/)
-  assert.match(pluginSource, /plugin\.rariflat\.agent_rank/)
+  assert.match(pluginSource, /plugin\.daccord\.agent_rank/)
   assert.match(pluginSource, /MYTHIC|LEGEND|EPIC/)
   assert.match(pluginSource, /completed tasks/)
   assert.match(pluginSource, /no automatic install or dispatch/)

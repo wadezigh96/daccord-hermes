@@ -39,7 +39,7 @@ def test_frequent_tool_never_blocked_default(rf, ctx):
 
 def test_block_return_shape_when_enabled(rf, ctx, monkeypatch):
     rf._get_store().set_guard(True)
-    monkeypatch.setenv("RARIFLAT_FAIL_STREAK", "2")
+    monkeypatch.setenv("DACCORD_FAIL_STREAK", "2")
     for _ in range(2):
         call(ctx, "web_search", {"q": "x"}, result="Error: timeout")
     blocked = ctx.hooks["pre_tool_call"]("web_search", {"q": "z"})
@@ -56,23 +56,23 @@ def test_guard_off_by_default_only_warns(rf, ctx):
 def test_never_blocks_own_tools(rf, ctx):
     rf._get_store().set_guard(True)
     for _ in range(10):
-        assert ctx.hooks["pre_tool_call"]("rariflat_route", {"task": "x"}) is None
-        assert ctx.hooks["pre_tool_call"]("rariflat_guard", {"tool": "x"}) is None
+        assert ctx.hooks["pre_tool_call"]("daccord_route", {"task": "x"}) is None
+        assert ctx.hooks["pre_tool_call"]("daccord_guard", {"tool": "x"}) is None
 
 
 def test_route_uses_task(rf, ctx):
     for _ in range(4):
         call(ctx, "web_search", {"query": "python asyncio tutorial"})
         call(ctx, "terminal", {"cmd": "git status"})
-    web = json.loads(ctx.tools["rariflat_route"]({"task": "find an asyncio tutorial"}))
-    terminal = json.loads(ctx.tools["rariflat_route"]({"task": "check git status"}))
+    web = json.loads(ctx.tools["daccord_route"]({"task": "find an asyncio tutorial"}))
+    terminal = json.loads(ctx.tools["daccord_route"]({"task": "check git status"}))
     assert web["best"] == "web_search"
     assert terminal["best"] == "terminal"
     assert web["best"] != terminal["best"]
 
 
 def test_route_empty_history(rf, ctx):
-    out = json.loads(ctx.tools["rariflat_route"]({"task": "anything"}))
+    out = json.loads(ctx.tools["daccord_route"]({"task": "anything"}))
     assert out["best"] is None and out["recommended"] == []
 
 
@@ -112,8 +112,8 @@ def test_snapshot_is_detached_and_safe_during_concurrent_records(rf, tmp_path):
 
 
 def test_own_tools_never_scored(rf, ctx):
-    call(ctx, "rariflat_route", {"task": "x"}, result="ok")
-    assert "rariflat_route" not in rf._get_store().tools
+    call(ctx, "daccord_route", {"task": "x"}, result="ok")
+    assert "daccord_route" not in rf._get_store().tools
 
 
 def test_args_none_or_non_dict(rf, ctx):
@@ -123,7 +123,7 @@ def test_args_none_or_non_dict(rf, ctx):
 
 def test_commands(rf, ctx):
     call(ctx, "terminal", {"cmd": "ls"})
-    command = ctx.commands["rariflat"]
+    command = ctx.commands["daccord"]
     assert "terminal" in command("")
     assert "ON" in command("guard on") and "OFF" in command("guard off")
     assert "cleared" in command("reset")
@@ -131,8 +131,8 @@ def test_commands(rf, ctx):
 
 def test_guard_resets_after_success(rf, ctx, monkeypatch):
     rf._get_store().set_guard(True)
-    monkeypatch.setenv("RARIFLAT_FAIL_STREAK", "2")
-    monkeypatch.setenv("RARIFLAT_COOLDOWN", "3600")
+    monkeypatch.setenv("DACCORD_FAIL_STREAK", "2")
+    monkeypatch.setenv("DACCORD_COOLDOWN", "3600")
     call(ctx, "terminal", {}, result="Error: first")
     call(ctx, "terminal", {}, result="Error: second")
     assert ctx.hooks["pre_tool_call"]("terminal", {})["action"] == "block"
@@ -142,8 +142,8 @@ def test_guard_resets_after_success(rf, ctx, monkeypatch):
 
 def test_zero_cooldown_recovers_immediately(rf, ctx, monkeypatch):
     rf._get_store().set_guard(True)
-    monkeypatch.setenv("RARIFLAT_FAIL_STREAK", "2")
-    monkeypatch.setenv("RARIFLAT_COOLDOWN", "0")
+    monkeypatch.setenv("DACCORD_FAIL_STREAK", "2")
+    monkeypatch.setenv("DACCORD_COOLDOWN", "0")
     for _ in range(2):
         call(ctx, "terminal", {}, result="Error: unavailable")
     assert rf._get_store().tools["terminal"]["fail_streak"] == 2
@@ -163,13 +163,13 @@ def test_register_uses_profile_scoped_hermes_data_dir(rf, monkeypatch, tmp_path)
     import sys
     from types import ModuleType
 
-    monkeypatch.delenv("RARIFLAT_DATA_DIR", raising=False)
+    monkeypatch.delenv("DACCORD_DATA_DIR", raising=False)
     package = ModuleType("plugins")
     package.__path__ = []
     storage = ModuleType("plugins.plugin_storage")
-    expected = tmp_path / "profiles" / "work" / "plugin-data" / "rariflat"
+    expected = tmp_path / "profiles" / "work" / "plugin-data" / "daccord"
     active_dir = [expected]
-    storage.plugin_data_dir = lambda name: active_dir[0] if name == "rariflat" else tmp_path / name
+    storage.plugin_data_dir = lambda name: active_dir[0] if name == "daccord" else tmp_path / name
     monkeypatch.setitem(sys.modules, "plugins", package)
     monkeypatch.setitem(sys.modules, "plugins.plugin_storage", storage)
 
@@ -192,7 +192,7 @@ def test_register_uses_profile_scoped_hermes_data_dir(rf, monkeypatch, tmp_path)
     assert (expected / "scores.json").exists()
     store.record_result("browser", {"query": "first profile"}, True)
 
-    second = tmp_path / "profiles" / "personal" / "plugin-data" / "rariflat"
+    second = tmp_path / "profiles" / "personal" / "plugin-data" / "daccord"
     active_dir[0] = second
     assert store.snapshot()["tools"] == {}
     assert store.data_dir == second
@@ -203,14 +203,14 @@ def test_register_uses_profile_scoped_hermes_data_dir(rf, monkeypatch, tmp_path)
 
 def test_guard_environment_setting_overrides_persisted_preference(rf, tmp_path, monkeypatch):
     rf.Store(tmp_path).set_guard(False)
-    monkeypatch.setenv("RARIFLAT_GUARD", "1")
+    monkeypatch.setenv("DACCORD_GUARD", "1")
     assert rf.Store(tmp_path).guard_enabled is True
 
 
 def test_loop_detector_opt_in(rf, ctx, monkeypatch):
     rf._get_store().set_guard(True)
-    monkeypatch.setenv("RARIFLAT_LOOP_REPEAT", "3")
-    monkeypatch.setenv("RARIFLAT_LOOP_WINDOW", "30")
+    monkeypatch.setenv("DACCORD_LOOP_REPEAT", "3")
+    monkeypatch.setenv("DACCORD_LOOP_WINDOW", "30")
     assert ctx.hooks["pre_tool_call"]("browser", {"url": "https://example.com"}) is None
     assert ctx.hooks["pre_tool_call"]("browser", {"url": "https://example.com"}) is None
     assert ctx.hooks["pre_tool_call"]("browser", {"url": "https://example.com"})["action"] == "block"
@@ -221,7 +221,7 @@ def test_event_emitter_is_optional(rf, ctx):
 
 
 def test_status_is_json(rf, ctx):
-    result = json.loads(ctx.tools["rariflat_status"]({}))
+    result = json.loads(ctx.tools["daccord_status"]({}))
     assert result["guard_enabled"] is False
     assert result["tracked_tools"] == 0
 
@@ -245,7 +245,7 @@ def test_tokens_never_learn_credential_fields(rf):
 
 
 def test_argument_learning_can_be_disabled(rf, tmp_path, monkeypatch):
-    monkeypatch.setenv("RARIFLAT_LEARN_ARGS", "0")
+    monkeypatch.setenv("DACCORD_LEARN_ARGS", "0")
     store = rf.Store(tmp_path)
     store.record_result("web_search", {"query": "private project docs"}, True)
     assert store.tools["web_search"]["tokens"] == []
@@ -276,8 +276,8 @@ def test_http_status_codes_use_http_semantics(rf):
 
 def test_loop_cache_prunes_expired_signatures_and_is_bounded(rf, monkeypatch):
     store = rf.Store()
-    monkeypatch.setenv("RARIFLAT_LOOP_REPEAT", "3")
-    monkeypatch.setenv("RARIFLAT_LOOP_WINDOW", "10")
+    monkeypatch.setenv("DACCORD_LOOP_REPEAT", "3")
+    monkeypatch.setenv("DACCORD_LOOP_WINDOW", "10")
     for i in range(1100):
         store.loop_detected("browser", {"url": f"https://example.com/{i}"}, now=100.0)
     assert len(store._recent_calls) <= 1024
@@ -374,7 +374,7 @@ def test_repeated_call_total_increments_and_survives_reload(rf, tmp_path):
 
 def test_route_explains_all_ranking_factors_and_router_scope(rf, ctx):
     call(ctx, "web_search", {"query": "python asyncio tutorial"})
-    out = json.loads(ctx.tools["rariflat_route"]({"task": "python asyncio tutorial"}))
+    out = json.loads(ctx.tools["daccord_route"]({"task": "python asyncio tutorial"}))
     assert out["router_type"] == "tool_skill_recommender"
     assert out["dispatches_to_agent"] is False
     item = out["recommended"][0]
@@ -396,12 +396,12 @@ def test_route_emits_privacy_safe_desktop_decision_event(rf, ctx, monkeypatch):
 
     call(ctx, "web_search", {"query": "public plugin docs"})
     private_task = "customer-project-codeword-91"
-    result = json.loads(ctx.tools["rariflat_route"]({"task": f"research {private_task}"}))
+    result = json.loads(ctx.tools["daccord_route"]({"task": f"research {private_task}"}))
     route_events = [event for event in emitted if len(event) == 3 and event[1] == "route"]
 
     assert len(route_events) == 1
     plugin, event_type, payload = route_events[0]
-    assert (plugin, event_type) == ("rariflat", "route")
+    assert (plugin, event_type) == ("daccord", "route")
     assert set(payload) == {"recommended", "weights", "minimum_observations"}
     assert payload["minimum_observations"] == 5
     assert payload["weights"] == {"task_fit": 40, "reliability": 25, "rarity": 20, "restraint": 15}
@@ -450,7 +450,7 @@ def test_repeated_call_fingerprint_excludes_credentials(rf, tmp_path):
 
 def test_loop_detector_fingerprint_excludes_credentials(rf, monkeypatch):
     store = rf.Store()
-    monkeypatch.setenv("RARIFLAT_LOOP_REPEAT", "3")
+    monkeypatch.setenv("DACCORD_LOOP_REPEAT", "3")
     args = {"query": "same request", "api_key": "secret-one"}
     assert store.loop_detected("api_call", args, now=10) is False
     args["api_key"] = "secret-two"
@@ -467,7 +467,7 @@ def test_tokens_split_compound_tool_names_and_normalize_documentation(rf):
 def test_natural_language_documentation_task_has_nonzero_task_fit(rf, ctx):
     # The tool's observed arguments contain searchable capability terms.
     call(ctx, "web_search", {"query": "public documentation Hermes plugins"})
-    out = json.loads(ctx.tools["rariflat_route"]({
+    out = json.loads(ctx.tools["daccord_route"]({
         "task": "find and summarize public documentation about Hermes plugins"
     }))
     assert out["recommended"]
@@ -544,7 +544,7 @@ def test_status_activity_includes_more_than_ten_tools(rf, ctx):
     store = rf._get_store()
     for i in range(12):
         store.record_result(f"tool_{i}", {"arg": i}, True, timestamp=100 + i)
-    status = json.loads(ctx.tools["rariflat_status"]({}))
+    status = json.loads(ctx.tools["daccord_status"]({}))
     assert len(status["tools_activity"]) == 12
     assert {item["name"] for item in status["tools_activity"]} == {f"tool_{i}" for i in range(12)}
 
@@ -563,7 +563,7 @@ def test_subagent_lifecycle_records_real_completion_metrics(rf, ctx):
         child_status="completed",
         duration_ms=2500,
     )
-    ranked = json.loads(ctx.tools["rariflat_agent_rank"]({"task": "research documentation"}))
+    ranked = json.loads(ctx.tools["daccord_agent_rank"]({"task": "research documentation"}))
     assert ranked["dispatches_to_agent"] is False
     assert ranked["recommended"][0]["id"] == "hermes-runtime-researcher"
     assert ranked["recommended"][0]["observations"] == 1
@@ -588,7 +588,7 @@ def test_subagent_lifecycle_without_shared_session_id_is_not_misattributed(rf, c
         child_status="completed",
         duration_ms=1500,
     )
-    ranked = json.loads(ctx.tools["rariflat_agent_rank"]({"task": "research plugin documentation"}))
+    ranked = json.loads(ctx.tools["daccord_agent_rank"]({"task": "research plugin documentation"}))
     assert all(x["id"] != "hermes-runtime-researcher" for x in ranked["recommended"])
 
 
@@ -604,7 +604,7 @@ def test_failed_subagent_is_recorded_as_failed_completion(rf, ctx):
         child_status="failed",
         duration_ms=1000,
     )
-    ranked = json.loads(ctx.tools["rariflat_agent_rank"]({"task": "write a unit test"}))
+    ranked = json.loads(ctx.tools["daccord_agent_rank"]({"task": "write a unit test"}))
     coder = next(x for x in ranked["recommended"] if x["id"] == "hermes-runtime-coder")
     assert coder["observations"] == 1
     assert coder["success_rate"] == 0

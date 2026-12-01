@@ -7,10 +7,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 @pytest.fixture
 def rf(tmp_path, monkeypatch):
-    monkeypatch.setenv("RARIFLAT_DATA_DIR", str(tmp_path))
-    for k in ("RARIFLAT_GUARD", "RARIFLAT_LEARN_ARGS", "RARIFLAT_FAIL_STREAK", "RARIFLAT_COOLDOWN", "RARIFLAT_LOOP_REPEAT", "RARIFLAT_LOOP_WINDOW"):
+    monkeypatch.setenv("DACCORD_DATA_DIR", str(tmp_path))
+    for k in ("DACCORD_GUARD", "DACCORD_LEARN_ARGS", "DACCORD_FAIL_STREAK", "DACCORD_COOLDOWN", "DACCORD_LOOP_REPEAT", "DACCORD_LOOP_WINDOW"):
         monkeypatch.delenv(k, raising=False)
-    spec = importlib.util.spec_from_file_location("rariflat_plugin", ROOT / "__init__.py")
+    spec = importlib.util.spec_from_file_location("daccord_plugin", ROOT / "__init__.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     mod._reset_for_tests(tmp_path)

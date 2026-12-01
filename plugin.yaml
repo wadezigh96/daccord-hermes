@@ -1,19 +1,19 @@
-name: rariflat
+name: daccord
 version: "2.0.0"
 description: Live tool-call status, reliability scoring, task-aware recommendations using measured rarity and restraint, evidence-based Hermes/A2A agent ranking, and an opt-in failure-streak and repeated-call loop guard.
 manifest_version: 2
 api_version: 1
 license: MIT
-homepage: https://github.com/wadezigh96/rariflat-hermes
+homepage: https://github.com/wadezigh96/daccord-hermes
 tags: [status, router, agent-ranking, reliability, guard, desktop]
 requires_hermes: ">=0.22.6"
 provides_tools:
-  - rariflat_route
-  - rariflat_status
-  - rariflat_guard
-  - rariflat_agent_register
-  - rariflat_agent_complete
-  - rariflat_agent_rank
+  - daccord_route
+  - daccord_status
+  - daccord_guard
+  - daccord_agent_register
+  - daccord_agent_complete
+  - daccord_agent_rank
 provides_hooks:
   - pre_tool_call
   - post_tool_call

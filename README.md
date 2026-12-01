@@ -1,19 +1,19 @@
 # D/Accord 2.0.0 (formerly Rariflat)
 
-D/Accord — defensive acceleration for the agent economy. It adds live status characters, evidence-based tool and Hermes/A2A agent ranking, observed completion metrics, and an **opt-in** failure-streak / repeated-call guard to Hermes Agent. Internal plugin and tool identifiers keep the `rariflat` prefix for install compatibility.
+D/Accord — defensive acceleration for the agent economy. It adds live status characters, evidence-based tool and Hermes/A2A agent ranking, observed completion metrics, and an **opt-in** failure-streak / repeated-call guard to Hermes Agent. Since the D/Accord rebrand, plugin and tool identifiers use the `daccord` prefix throughout — tool names, the `/daccord` command, environment variables, and storage paths; releases before the rebrand used the `rariflat` prefix.
 
 It is designed to make tool activity easier to understand, help operators compare tools using observed outcomes, and surface repeated-call or failure patterns without silently taking over agent execution.
 
 - [Agent ranking: Hermes + A2A, tiers, and live completion metrics](docs/AGENT_RANKING.md)
 
-## Problems Rariflat helps address
+## Problems D/Accord helps address
 
-| Operational problem | How Rariflat helps | Important limitation |
+| Operational problem | How D/Accord helps | Important limitation |
 |---|---|---|
 | Tool calls are hard to follow in a busy agent session | Character reactions and an optional Desktop pane show tool activity and outcomes | The pane depends on Hermes Desktop and the supported plugin event bridge |
-| Operators do not know which previously used tool may fit a task | `rariflat_route` ranks observed tool names using task fit, reliability, rarity, and restraint, with measured values and an explanation | It recommends only; it does not dispatch work to agents, call the recommended tool, or guarantee the best result |
+| Operators do not know which previously used tool may fit a task | `daccord_route` ranks observed tool names using task fit, reliability, rarity, and restraint, with measured values and an explanation | It recommends only; it does not dispatch work to agents, call the recommended tool, or guarantee the best result |
 | Recommendation scores can be mistaken for certainty | The Desktop decision card shows the top choice, factor scores, and observed call counts; fewer than five calls are labeled as limited history | The threshold is an evidence cue, not a calibrated confidence estimate; new installations have little or no history |
-| Reliability is difficult to compare from memory | Local success/use counts and failure streaks provide a lightweight evidence trail | Scores reflect only activity observed since Rariflat was installed and can be reset |
+| Reliability is difficult to compare from memory | Local success/use counts and failure streaks provide a lightweight evidence trail | Scores reflect only activity observed since D/Accord was installed and can be reset |
 | Repeated identical calls can waste time or tokens | Optional loop detection can block a configured repeated-call pattern | Disabled unless explicitly enabled and configured; tune thresholds for the workflow |
 | Repeated failures may cause an agent to retry without noticing a pattern | Optional failure-streak guard can block after a configured number of consecutive failures | Disabled by default; it is a simple guard, not a replacement for application-level retries, budgets, or human review |
 | An agent may repeat an identical call without making progress | Optional repeated-call detection tracks safe fingerprints within a configurable time window and can block a loop | Disabled by default; thresholds must be explicitly configured and tested |
@@ -29,7 +29,7 @@ The advisory router uses a weighted score:
 
 Each recommendation includes the measured factor values, use/repeat counts, and a human-readable reason. The optional Desktop decision card shows the top recommendation and alternatives using aggregate fields only; its route event omits raw task text, tool arguments, and the reason string. It labels tools with fewer than five observed calls as limited history; this is not a statistical confidence claim. New installations have little or no history, so recommendations become more informative as the user works.
 
-**Router boundary:** `rariflat_route` returns ranked names of tools observed by its hooks and `dispatches_to_agent: false`. It does not index installed skills, route a task to another agent, invoke tools, or execute a plan.
+**Router boundary:** `daccord_route` returns ranked names of tools observed by its hooks and `dispatches_to_agent: false`. It does not index installed skills, route a task to another agent, invoke tools, or execute a plan.
 
 ## Quick start
 
@@ -39,19 +39,19 @@ Each recommendation includes the measured factor values, use/repeat counts, and 
 - Python available in the Hermes environment.
 - For the optional Desktop pane: a Hermes Desktop build that supports the official plugin SDK and event bridge.
 
-### 2. Install Rariflat
+### 2. Install D/Accord
 
-The Rariflat catalog entry has been merged, but the upstream Hermes catalog currently pins an older revision that declares only three tools and two hooks. The current branch contains six tools and four hooks. Until a separate SHA-bump PR is reviewed and merged upstream, install this exact branch commit as a custom source:
+The D/Accord catalog entry has been merged, but the upstream Hermes catalog currently pins an older revision that declares only three tools and two hooks. The current branch contains six tools and four hooks. Until a separate SHA-bump PR is reviewed and merged upstream, install this exact branch commit as a custom source:
 
 ```bash
-hermes plugins install wadezigh96/rariflat-hermes --ref 770841abcf47ce831ef3d3035926862161034720
+hermes plugins install wadezigh96/daccord-hermes --ref 770841abcf47ce831ef3d3035926862161034720
 ```
 
 The `--ref` value is the immutable 40-character SHA for the exact plugin source revision that passed the branch test suite and official Hermes validation. This is a custom Git install, not a catalog-provenance install; review the source and accept Hermes' normal install/enable prompts. The command uses Hermes' documented Git installation flow and does not request automatic enablement. Review and accept any dependency-consent prompt shown by Hermes. Enable the plugin separately only after reviewing its configuration and deciding to activate it. For future source changes, update this pin only after the exact commit has passed tests and Hermes validation. Users installing by catalog name will receive the upstream catalog's currently reviewed older pin until its separate SHA-bump PR is merged.
 
 ### 3. Validate the plugin
 
-From the Rariflat plugin directory, run:
+From the D/Accord plugin directory, run:
 
 ```bash
 python -m pytest -q tests
@@ -65,10 +65,10 @@ The test suite checks ranking, measured rarity/restraint behavior, safe fingerpr
 
 After Hermes loads the plugin:
 
-- Use the Hermes plugin/tool interface to call `rariflat_status` and inspect tracked tools and guard status.
-- Call `rariflat_route` with a task description to receive advisory recommendations.
-- Use the `/rariflat` command to view local reliability status.
-- Make ordinary tool calls. Rariflat learns from observed `pre_tool_call` and `post_tool_call` events; it does not have historical data from before installation.
+- Use the Hermes plugin/tool interface to call `daccord_status` and inspect tracked tools and guard status.
+- Call `daccord_route` with a task description to receive advisory recommendations.
+- Use the `/daccord` command to view local reliability status.
+- Make ordinary tool calls. D/Accord learns from observed `pre_tool_call` and `post_tool_call` events; it does not have historical data from before installation.
 
 Example task for the recommendation tool:
 
@@ -108,55 +108,55 @@ The values above are illustrative only; actual results depend on locally observe
 The guard is **off by default**. Enable or disable it from the command:
 
 ```text
-/rariflat guard on
-/rariflat guard off
+/daccord guard on
+/daccord guard off
 ```
 
 Or configure it before starting Hermes:
 
 ```bash
-export RARIFLAT_GUARD=1
-export RARIFLAT_FAIL_STREAK=3
-export RARIFLAT_COOLDOWN=30
-export RARIFLAT_LOOP_REPEAT=3
-export RARIFLAT_LOOP_WINDOW=30
+export DACCORD_GUARD=1
+export DACCORD_FAIL_STREAK=3
+export DACCORD_COOLDOWN=30
+export DACCORD_LOOP_REPEAT=3
+export DACCORD_LOOP_WINDOW=30
 ```
 
-- `RARIFLAT_FAIL_STREAK`: consecutive failures before the failure-streak guard blocks (default: 3).
-- `RARIFLAT_COOLDOWN`: seconds before a failure-streak lockout can recover; `0` resets the streak immediately on the next call (default: 30).
-- `RARIFLAT_LOOP_REPEAT`: repeated identical calls required for loop protection; `0` disables loop detection (default: 0).
-- `RARIFLAT_LOOP_WINDOW`: repeated-call observation window in seconds (default: 30).
-- `RARIFLAT_LEARN_ARGS=0`: disable learning task tokens from tool arguments (default: enabled).
-- `RARIFLAT_DATA_DIR`: optional directory override for local score storage.
-- `RARIFLAT_VERBOSE=1`: enable character logs.
+- `DACCORD_FAIL_STREAK`: consecutive failures before the failure-streak guard blocks (default: 3).
+- `DACCORD_COOLDOWN`: seconds before a failure-streak lockout can recover; `0` resets the streak immediately on the next call (default: 30).
+- `DACCORD_LOOP_REPEAT`: repeated identical calls required for loop protection; `0` disables loop detection (default: 0).
+- `DACCORD_LOOP_WINDOW`: repeated-call observation window in seconds (default: 30).
+- `DACCORD_LEARN_ARGS=0`: disable learning task tokens from tool arguments (default: enabled).
+- `DACCORD_DATA_DIR`: optional directory override for local score storage.
+- `DACCORD_VERBOSE=1`: enable character logs.
 
-The `/rariflat guard on/off` choice is saved locally and survives restarts; an explicitly set `RARIFLAT_GUARD` environment variable takes precedence at startup. Start with conservative thresholds and test in a non-critical workflow. The guard is a lightweight safeguard, not a substitute for tool-level permissions, rate limits, idempotency, or operator approval.
+The `/daccord guard on/off` choice is saved locally and survives restarts; an explicitly set `DACCORD_GUARD` environment variable takes precedence at startup. Start with conservative thresholds and test in a non-critical workflow. The guard is a lightweight safeguard, not a substitute for tool-level permissions, rate limits, idempotency, or operator approval.
 
 ### 6. Optional Desktop pane
 
-The Desktop UI is provided in `desktop/plugin.js` and listens for the plugin event bridge. It displays the latest tool activity, a short recent history, and a route decision card when `rariflat_route` is called. The card shows the top recommendation, alternatives, score factors, and evidence counts. It requires a compatible Hermes Desktop runtime; command-line tests of the event contract do not by themselves prove live Desktop integration.
+The Desktop UI is provided in `desktop/plugin.js` and listens for the plugin event bridge. It displays the latest tool activity, a short recent history, and a route decision card when `daccord_route` is called. The card shows the top recommendation, alternatives, score factors, and evidence counts. It requires a compatible Hermes Desktop runtime; command-line tests of the event contract do not by themselves prove live Desktop integration.
 
 ## Data handling and reset
 
-- Scores are stored locally at `<active HERMES_HOME>/plugin-data/rariflat/scores.json` through Hermes' profile-aware `plugin_data_dir()` API, unless `RARIFLAT_DATA_DIR` is set.
+- Scores are stored locally at `<active HERMES_HOME>/plugin-data/daccord/scores.json` through Hermes' profile-aware `plugin_data_dir()` API, unless `DACCORD_DATA_DIR` is set.
 - Tool arguments are inspected in memory to learn non-secret task tokens and build repeated-call fingerprints.
 - Credential-like fields and recognized inline secret patterns are filtered before token learning and fingerprinting. No raw arguments or credentials are intentionally persisted.
-- Set `RARIFLAT_LEARN_ARGS=0` to disable argument-token learning; repeated-call fingerprints remain local and continue to exclude recognized credential fields.
-- Rariflat itself does not initiate network requests, telemetry, or subprocess execution.
+- Set `DACCORD_LEARN_ARGS=0` to disable argument-token learning; repeated-call fingerprints remain local and continue to exclude recognized credential fields.
+- D/Accord itself does not initiate network requests, telemetry, or subprocess execution.
 - Review your own tool payloads and environment before enabling plugins; pattern-based redaction cannot guarantee detection of every possible secret format.
 - Clear learned scores with:
 
 ```text
-/rariflat reset
+/daccord reset
 ```
 
 Resetting removes the local learned history, so recommendations start learning again.
 
 ## Troubleshooting
 
-- **No recommendations:** make some ordinary tool calls first; Rariflat needs observed history.
+- **No recommendations:** make some ordinary tool calls first; D/Accord needs observed history.
 - **Recommendations seem weak:** provide a more specific task description and allow more representative calls to accumulate.
-- **Guard blocks too often:** turn it off with `/rariflat guard off`, then raise `RARIFLAT_FAIL_STREAK` or `RARIFLAT_LOOP_REPEAT` before re-enabling.
+- **Guard blocks too often:** turn it off with `/daccord guard off`, then raise `DACCORD_FAIL_STREAK` or `DACCORD_LOOP_REPEAT` before re-enabling.
 - **Desktop pane is empty:** confirm your Desktop version supports the plugin SDK/event bridge and that the plugin is loaded. The pane is optional; core CLI/plugin tools can work without it.
 - **Validation fails:** check the Hermes version, run `hermes plugins validate . --install-deps`, and inspect the full error output before changing the manifest.
 
@@ -174,4 +174,4 @@ Run `hermes plugins doctor .` in the plugin directory for Hermes runtime-contrac
 
 ## Project scope
 
-Rariflat is an observability, local scoring, recommendation, and optional guard plugin. It is not an autonomous multi-agent dispatcher, does not guarantee performance improvements, and does not replace human oversight.
+D/Accord is an observability, local scoring, recommendation, and optional guard plugin. It is not an autonomous multi-agent dispatcher, does not guarantee performance improvements, and does not replace human oversight.

@@ -1,4 +1,4 @@
-// Rariflat Desktop pane — receives the official Hermes plugin event bridge.
+// D/Accord Desktop pane — receives the official Hermes plugin event bridge.
 import { host, haptic } from '@hermes/plugin-sdk'
 import { useState, useEffect } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
@@ -171,7 +171,7 @@ function RouteCard({ decision }) {
   const best = decision.recommended[0]
   return jsxs('section', {
     className: 'rounded-xl border border-emerald-400/30 bg-emerald-400/5 p-3',
-    'aria-label': 'Rariflat route decision',
+    'aria-label': 'D/Accord route decision',
     children: [
       jsxs('div', {
         className: 'flex items-center justify-between gap-2',
@@ -312,26 +312,26 @@ function Pane() {
   const [decision, setDecision] = useState(null)
   const [liveMessage, setLiveMessage] = useState('')
   useEffect(() => {
-    const unsubscribeTool = host.onEvent?.('plugin.rariflat.tool', (event) => {
+    const unsubscribeTool = host.onEvent?.('plugin.daccord.tool', (event) => {
       const { phase, tool, success, reason, hapticType } = normalizeToolEvent(event)
       const item = phase === 'blocked'
         ? { ...CHARACTERS.error, tool, success: false, phase, reason }
         : { ...getChar(tool), tool, success, phase, reason }
       setLast(item)
       setHistory((items) => [item, ...items].slice(0, 10))
-      if (phase === 'blocked') setLiveMessage(`${tool} blocked by the Rariflat guard.`)
-      else if (phase === 'done' && (tool !== 'rariflat_route' || !success)) setLiveMessage(`${tool} call ${success ? 'succeeded' : 'failed'}.`)
+      if (phase === 'blocked') setLiveMessage(`${tool} blocked by the D/Accord guard.`)
+      else if (phase === 'done' && (tool !== 'daccord_route' || !success)) setLiveMessage(`${tool} call ${success ? 'succeeded' : 'failed'}.`)
       haptic(hapticType)
     })
-    const unsubscribeRoute = host.onEvent?.('plugin.rariflat.route', (event) => {
+    const unsubscribeRoute = host.onEvent?.('plugin.daccord.route', (event) => {
       const nextDecision = normalizeRouteEvent(event)
       setDecision(nextDecision)
       const best = nextDecision.recommended[0]
       setLiveMessage(best
-        ? `Rariflat recommends ${best.skill}, score ${Math.round(best.score)} out of 100. ${getEvidenceStatus(best, nextDecision.minimumObservations).label}. Advisory only.`
-        : 'Rariflat has no observed tools to recommend yet.')
+        ? `D/Accord recommends ${best.skill}, score ${Math.round(best.score)} out of 100. ${getEvidenceStatus(best, nextDecision.minimumObservations).label}. Advisory only.`
+        : 'D/Accord has no observed tools to recommend yet.')
     })
-    const unsubscribeAgentRank = host.onEvent?.('plugin.rariflat.agent_rank', (event) => {
+    const unsubscribeAgentRank = host.onEvent?.('plugin.daccord.agent_rank', (event) => {
       const payload = event?.payload || event || {}
       const recommended = Array.isArray(payload.recommended) ? payload.recommended.slice(0, 10) : []
       setAgentRanking({ recommended })
@@ -352,7 +352,7 @@ function Pane() {
   return jsxs('div', {
     className: 'flex h-full flex-col gap-3 overflow-auto p-3 text-sm',
     children: [
-      jsx('div', { className: 'text-lg font-semibold tracking-tight', children: 'Rariflat' }),
+      jsx('div', { className: 'text-lg font-semibold tracking-tight', children: 'D/Accord' }),
       jsx('div', { className: 'sr-only', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', children: liveMessage }),
       decision ? jsx(RouteCard, { decision }) : null,
       agentRanking ? jsx(AgentRankingCard, { ranking: agentRanking }) : null,
@@ -381,10 +381,10 @@ function Pane() {
 }
 
 export default {
-  id: 'rariflat',
-  name: 'Rariflat',
+  id: 'daccord',
+  name: 'D/Accord',
   register(ctx) {
-    ctx.register({ id: 'status-pane', area: 'panes', title: 'Rariflat',
+    ctx.register({ id: 'status-pane', area: 'panes', title: 'D/Accord',
       data: { placement: 'right', width: '300px' }, render: () => jsx(Pane, {}) })
   },
 }

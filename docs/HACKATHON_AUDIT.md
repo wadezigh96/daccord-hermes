@@ -1,12 +1,12 @@
-# Audit kesiapan Hermes Plugin Hackathon — Rariflat
+# Audit kesiapan Hermes Plugin Hackathon — D/Accord
 
-**Status per 9 November 2026.** Source yang diaudit dipublikasikan pada branch `main` sebagai commit [`770841abcf47ce831ef3d3035926862161034720`](https://github.com/wadezigh96/rariflat-hermes/commit/770841abcf47ce831ef3d3035926862161034720). README, quickstart, dan draft katalog lokal dipin ke SHA yang sama. Demo Desktop/X belum direkam.
+**Status per 9 November 2026.** Source yang diaudit dipublikasikan pada branch `main` sebagai commit [`770841abcf47ce831ef3d3035926862161034720`](https://github.com/wadezigh96/daccord-hermes/commit/770841abcf47ce831ef3d3035926862161034720). README, quickstart, dan draft katalog lokal dipin ke SHA yang sama. Demo Desktop/X belum direkam.
 
-Rariflat memasang tools dan hooks, belajar dari hasil panggilan lokal, menyediakan guard opt-in, serta pane Hermes Desktop. Ini lebih dari plugin prompt/skill dan sesuai arah kontes yang mencari plugin berfungsi nyata. Juri menilai usefulness, reliability, polish, dan creativity. [1]
+D/Accord memasang tools dan hooks, belajar dari hasil panggilan lokal, menyediakan guard opt-in, serta pane Hermes Desktop. Ini lebih dari plugin prompt/skill dan sesuai arah kontes yang mencari plugin berfungsi nyata. Juri menilai usefulness, reliability, polish, dan creativity. [1]
 
 ## Perbaikan audit yang dipublikasikan
 
-- Penyimpanan memakai `plugins.plugin_storage.plugin_data_dir("rariflat")`, mengikuti `HERMES_HOME` dan profile aktif secara dinamis. Manifest dan draft katalog menetapkan `requires_hermes: ">=0.22.6"`; `RARIFLAT_DATA_DIR` tetap menjadi override eksplisit. [3] [4]
+- Penyimpanan memakai `plugins.plugin_storage.plugin_data_dir("daccord")`, mengikuti `HERMES_HOME` dan profile aktif secara dinamis. Manifest dan draft katalog menetapkan `requires_hermes: ">=0.22.6"`; `DACCORD_DATA_DIR` tetap menjadi override eksplisit. [3] [4]
 - Loop detector menyaring field credential dan pola secret yang dikenali sebelum membuat fingerprint.
 - `repeated_calls_total` bertambah pada setiap panggilan identik, termasuk setelah simpan/muat ulang.
 - Handler rekomendasi/status membaca snapshot di bawah lock; regression test mencakup akses konkuren dan perpindahan profile.
@@ -20,7 +20,7 @@ Pada commit persis `770841abcf47ce831ef3d3035926862161034720`, Hermes Agent v0.2
 
 ## PR katalog resmi dan akses
 
-PR katalog resmi [NousResearch/hermes-agent#151221](https://github.com/NousResearch/hermes-agent/pull/151221) masih terbuka dari branch `feat/add-rariflat-plugin-catalog` di fork `wadezigh96/hermes-agent`. Entry tersebut sudah disinkronkan pada commit [`78c6101eab`](https://github.com/wadezigh96/hermes-agent/commit/78c6101eab) ke source tervalidasi dan minimum Hermes `>=0.22.6`. [2] [6]
+PR katalog resmi [NousResearch/hermes-agent#151221](https://github.com/NousResearch/hermes-agent/pull/151221) masih terbuka dari branch `feat/add-daccord-plugin-catalog` di fork `wadezigh96/hermes-agent`. Entry tersebut sudah disinkronkan pada commit [`78c6101eab`](https://github.com/wadezigh96/hermes-agent/commit/78c6101eab) ke source tervalidasi dan minimum Hermes `>=0.22.6`. [2] [6]
 
 Pantau validasi katalog dan tangani kebutuhan persetujuan maintainer. Screenshot Desktop asli masih perlu ditambahkan ke PR setelah pengujian pada Hermes Desktop.
 
@@ -37,4 +37,4 @@ Tenggat pengumuman: **5:00 PM Eastern, 11 November 2026**, setara **5:00 pagi WI
 [3]: https://hermes-agent.nousresearch.com/docs/developer-guide/plugins "Panduan pengembangan plugin Hermes dan penyimpanan state"
 [4]: https://raw.githubusercontent.com/NousResearch/hermes-agent/v0.22.6/plugins/plugin_storage.py "API plugin_data_dir pada Hermes v0.22.6"
 [5]: https://hermes-agent.nousresearch.com/docs/developer-guide/desktop-plugin-sdk "Panduan Hermes Desktop Plugin SDK"
-[6]: https://github.com/NousResearch/hermes-agent/pull/151221 "PR katalog resmi Rariflat"
+[6]: https://github.com/NousResearch/hermes-agent/pull/151221 "PR katalog resmi D/Accord"

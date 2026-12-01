@@ -6,8 +6,8 @@ trap 'rm -rf "$TMP"' EXIT
 
 HERMES_HOME="$TMP/hermes" "$ROOT/install.sh"
 
-PLUGIN="$TMP/hermes/plugins/rariflat"
-DESKTOP="$TMP/hermes/desktop-plugins/rariflat"
+PLUGIN="$TMP/hermes/plugins/daccord"
+DESKTOP="$TMP/hermes/desktop-plugins/daccord"
 for file in plugin.yaml __init__.py agent_ranking.py desktop/plugin.js desktop/event-contract.mjs; do
   test -f "$PLUGIN/$file"
 done
