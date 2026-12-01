@@ -138,7 +138,7 @@ Set environment variables before starting Hermes when you need custom behavior:
 
 - D/Accord stores its learned score data locally under the active Hermes home at `plugin-data/daccord/scores.json`, using Hermes' profile-aware `plugin_data_dir()` API, unless `DACCORD_DATA_DIR` is set.
 - Tool arguments are inspected in memory to extract task tokens and calculate repeat fingerprints. Credential-like fields and recognized inline secrets are filtered before learning and fingerprinting. Raw arguments and credential values are not intentionally persisted.
-- The plugin's core features do not initiate network requests, telemetry, or subprocess execution; the optional Ethereum wallet tools (docs/ETH_WALLET.md) contact only the operator-configured RPC endpoint, and only when configured and called.
+- The plugin's core features do not initiate network requests, telemetry, or subprocess execution; the optional Ethereum wallet tools (ETH_WALLET.md) contact only the operator-configured RPC endpoint, and only when configured and called.
 - Rarity and restraint are relative to the observed local history. A new installation has limited evidence; rankings should not be treated as objective quality scores.
 - The Desktop pane requires a compatible Hermes Desktop plugin runtime and event bridge. The Python hooks and tools remain the primary functionality.
 - D/Accord does not dispatch tasks to agents, execute recommendations, guarantee fewer failures, or replace human review.

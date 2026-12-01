@@ -18,6 +18,6 @@ Call `daccord_route` with a concrete task related to the calls just made, such a
 
 Show the guard disabled by default, enable it with `/daccord guard on`, then produce the configured number of genuine failed calls. Make the next call to that tool and show the block event in the pane and the returned message. Do not claim a cooldown countdown: the guard reports a failure-streak or repeated-call reason.
 
-**1:07–1:22 — Control and privacy**
+**1:07–1:22 — Control, wallet status, and privacy**
 
-Run `/daccord guard off`, show the tool can be used again, and close with: "Scores stay local; the Desktop route card receives aggregate scores and counts, not the task text or tool arguments; argument-token learning can be disabled; the guard is opt-in." Tag `@NousResearch` in the X post.
+Run `/daccord guard off`, show the tool can be used again, then call `daccord_eth_status` and show the agent wallet's address, chain (Sepolia), and balance. Say that sending is a separate tool that stays off unless the operator enables it with a key and a per-transaction cap. Close with: "Scores stay local; the Desktop route card receives aggregate scores and counts, not the task text or tool arguments; argument-token learning can be disabled; the guard is opt-in." Tag `@NousResearch` in the X post.
