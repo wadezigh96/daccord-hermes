@@ -74,6 +74,7 @@
       <a href="#ranking">Ranking</a>
       <a href="#tools">Tools</a>
       <a href="#rails">Money rails</a>
+      <a href="#identity">Identity</a>
       <a href="#install">Install</a>
       <a href="https://github.com/wadezigh96/daccord-hermes">GitHub</a>
     </nav>
@@ -160,6 +161,7 @@
       <li><code>daccord_agent_register</code><br>Register a Hermes or A2A agent for evidence-based ranking.</li>
       <li><code>daccord_agent_complete</code><br>Record an agent's completed work as observed evidence.</li>
       <li><code>daccord_agent_rank</code><br>Rank registered agents by their observed track record.</li>
+      <li><code>daccord_ens_verify</code><br>Verify an agent's ENS name against its claimed Ethereum address, on-chain.</li>
     </ul>
   </div>
 </section>
@@ -200,8 +202,9 @@
       </div>
       <div class="card">
         <h3>Core stays offline</h3>
-        <p>Scoring, routing and guards make no network requests. Only these two optional
-        modules ever touch the network, and only when an operator configures them.</p>
+        <p>Scoring, routing and guards make no network requests. Only the optional
+        modules — wallet, x402 and ENS identity — ever touch the network, and only when
+        an operator configures them.</p>
       </div>
     </div>
     <p class="note">Full setup and safety models:
@@ -210,12 +213,42 @@
   </div>
 </section>
 
+<section id="identity">
+  <div class="wrap">
+    <h2><span class="k">Identity</span>ENS names an agent can prove</h2>
+    <p class="sub">A ranking is only as trustworthy as the identity behind it. An agent can
+    register with an ENS name and an Ethereum address, and D/Accord verifies the pairing
+    on-chain before reporting it: the name must resolve to the claimed address, and the
+    address must reverse-resolve back to the same name. Anything else — unconfigured,
+    wrong chain, unresolvable, mismatched — is reported as unverified. Verification is
+    read-only and fail-closed, and the identity result is reported
+    <strong>alongside</strong> the evidence score, never inside it.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Mainnet — ENSv1</h3>
+        <p>On Ethereum mainnet, names are resolved through the classic ENS registry and
+        public resolver, with reverse resolution confirmed by a forward check.</p>
+      </div>
+      <div class="card">
+        <h3>Sepolia — ENSv2</h3>
+        <p>On Sepolia, names resolve through the ENSv2 Universal Resolver, including
+        EIP-3668 CCIP-read lookups proven on-chain. Live example:
+        <code>daccord.eth</code> is registered on Sepolia and verifies to the operator
+        wallet <code>0xFCeA…5E03</code> — check it with
+        <code>daccord_ens_verify</code>.</p>
+      </div>
+    </div>
+    <p class="note">Design and safety model:
+    <a href="https://github.com/wadezigh96/daccord-hermes/blob/main/docs/ENS.md">docs/ENS.md</a></p>
+  </div>
+</section>
+
 <section id="install">
   <div class="wrap">
     <h2><span class="k">Install</span>Pinned, reviewable, exact</h2>
     <p class="sub">D/Accord installs into Hermes Agent from Git at an immutable pinned
     revision — the exact commit that passed the test suite and Hermes validation:</p>
-    <div class="install"><pre>hermes plugins install wadezigh96/daccord-hermes --ref fb6bb6bb90c4303a6e7fa54f55eeb75894d0d524</pre></div>
+    <div class="install"><pre>hermes plugins install wadezigh96/daccord-hermes --ref 3813f9526704678f2a2e13f14c194b65e610ae63</pre></div>
     <p class="note">This is a custom Git install, not a catalog-provenance install; review
     the source and accept Hermes' normal install and dependency prompts. Enable the plugin
     separately after reviewing its configuration. Requirements and validation steps are in
@@ -240,7 +273,7 @@
 
 <footer>
   <div class="wrap row">
-    <div>D/Accord v2.2.0 · formerly Rariflat · MIT License</div>
+    <div>D/Accord v2.4.0 · formerly Rariflat · MIT License</div>
     <div><a href="https://github.com/wadezigh96/daccord-hermes">github.com/wadezigh96/daccord-hermes</a></div>
   </div>
 </footer>
