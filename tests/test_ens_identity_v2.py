@@ -126,7 +126,8 @@ class FakeEth:
         self._handler = handler
         self.calls = []
 
-    def call(self, tx):
+    def call(self, tx, ccip_read_enabled=True):
+        assert ccip_read_enabled is False, 'web3 automatic CCIP-read must stay off'
         self.calls.append(tx)
         return self._handler(tx["to"], tx["data"])
 
@@ -295,7 +296,7 @@ def make_ccip_handler(proof_response, callback_reverts=False):
 def test_ccip_read_round_trip(monkeypatch):
     seen = {}
 
-    def fake_fetch(url, sender, call_data):
+    def fake_fetch(url, sender, call_data, timeout=None):
         seen["url"] = url
         seen["sender"] = sender
         seen["call_data"] = call_data
@@ -324,6 +325,9 @@ class FakeHTTPResponse:
     def read(self, _limit=-1):
         return self._payload
 
+    def geturl(self):
+        return "https://gateway.example/lookup"
+
     def __enter__(self):
         return self
 
@@ -338,7 +342,8 @@ def test_ccip_gateway_fetch_get_substitution(monkeypatch):
         captured["url"] = request.full_url
         return FakeHTTPResponse(json.dumps({"data": "0xaabbccdd"}).encode())
 
-    monkeypatch.setattr(ens.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ens.urllib.request, "build_opener",
+                        lambda *h: type("O", (), {"open": staticmethod(fake_urlopen)})())
     out = ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA)
     assert out == GATEWAY_RESPONSE
     assert captured["url"] == (
@@ -353,7 +358,8 @@ def test_ccip_gateway_fetch_post_form_and_bad_responses(monkeypatch):
         captured["body"] = request.data
         return FakeHTTPResponse(json.dumps({"data": "0x00ff"}).encode())
 
-    monkeypatch.setattr(ens.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ens.urllib.request, "build_opener",
+                        lambda *h: type("O", (), {"open": staticmethod(fake_urlopen)})())
     out = ens._ccip_gateway_fetch("https://gateway.example/lookup", UR, GATEWAY_CALL_DATA)
     assert out == bytes.fromhex("00ff")
     assert json.loads(captured["body"]) == {
@@ -363,7 +369,8 @@ def test_ccip_gateway_fetch_post_form_and_bad_responses(monkeypatch):
     def garbage_urlopen(request, timeout=None):
         return FakeHTTPResponse(b"this is not json")
 
-    monkeypatch.setattr(ens.urllib.request, "urlopen", garbage_urlopen)
+    monkeypatch.setattr(ens.urllib.request, "build_opener",
+                        lambda *h: type("O", (), {"open": staticmethod(garbage_urlopen)})())
     assert ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA) is None
 
 
@@ -388,3 +395,61 @@ def test_ccip_gateway_fetch_rejects_non_https():
     assert ens._ccip_gateway_fetch(
         "http://insecure.example/{sender}/{data}", UR, b"\x00"
     ) is None
+
+
+# --- security regressions (PR #18 review) -------------------------------------
+
+def test_universal_resolver_is_stable_proxy_not_implementation():
+    assert ens.SEPOLIA_UNIVERSAL_RESOLVER_V2.lower() == \
+        "0xeeeeeeee14d718c2b47d9923deab1335e144eeee"
+
+
+def test_malformed_address_response_fails_closed():
+    # Extra trailing word: previously the last 20 bytes were trusted.
+    def handle(to, data):
+        return enc_resolve_result(enc_addr_response(ADDRESS) + enc_addr_response(OTHER))
+    assert ens.resolve_name(FakeW3(handle), NAME) is None
+    # Non-zero address padding.
+    def handle2(to, data):
+        return enc_resolve_result(b"\xff" * 12 + bytes.fromhex(ADDRESS[2:]))
+    assert ens.resolve_name(FakeW3(handle2), NAME) is None
+
+
+def test_ccip_sender_mismatch_fails_closed(monkeypatch):
+    monkeypatch.setattr(ens, "_ccip_gateway_fetch",
+                        lambda *a, **k: GATEWAY_RESPONSE)
+    def handle(to, data):
+        raise FakeRevert(offchain_lookup_error(
+            OTHER, [GATEWAY_URL], GATEWAY_CALL_DATA, CALLBACK_SEL, GATEWAY_EXTRA))
+    assert ens.resolve_name(FakeW3(handle), NAME) is None
+
+
+def test_ccip_gateway_fetch_sender_only_template_posts(monkeypatch):
+    captured = {}
+    def fake_open(request, timeout=None):
+        captured["url"] = request.full_url
+        captured["body"] = request.data
+        return FakeHTTPResponse(json.dumps({"data": "0x00ff"}).encode())
+    monkeypatch.setattr(ens.urllib.request, "build_opener",
+                        lambda *h: type("O", (), {"open": staticmethod(fake_open)})())
+    out = ens._ccip_gateway_fetch(
+        "https://gateway.example/{sender}", UR, GATEWAY_CALL_DATA)
+    assert out == bytes.fromhex("00ff")
+    assert captured["url"] == f"https://gateway.example/{UR}"
+    assert json.loads(captured["body"])["data"] == "0x" + GATEWAY_CALL_DATA.hex()
+
+
+def test_ccip_gateway_fetch_rejects_private_and_redirect_downgrade():
+    assert ens._ccip_gateway_fetch(
+        "https://127.0.0.1/{sender}/{data}", UR, b"\x00") is None
+    assert ens._ccip_gateway_fetch(
+        "https://10.0.0.5/{sender}/{data}", UR, b"\x00") is None
+    assert ens._gateway_url_allowed("http://gateway.example/x") is False
+    handler = ens._HttpsOnlyRedirectHandler()
+    req = ens.urllib.request.Request("https://gateway.example/x")
+    try:
+        handler.redirect_request(req, None, 302, "Found", {},
+                                 "http://gateway.example/x")
+        raise AssertionError("downgrade redirect was allowed")
+    except ens.urllib.error.HTTPError:
+        pass

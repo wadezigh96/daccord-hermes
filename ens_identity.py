@@ -44,10 +44,13 @@ Safety model, in the same defensive style as the rest of D/Accord:
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Mapping
 
@@ -67,7 +70,10 @@ _CHAIN_NAMES = {
 # Sepolia resolution starts failing after a redeploy, update this
 # constant from the same page — the chain gate and fail-closed design
 # keep a stale address from ever producing a false "verified".
-SEPOLIA_UNIVERSAL_RESOLVER_V2 = "0x24e1d8e068620b647ca097f961a61055f4f42d72"
+# Use the stable upgradable proxy, not the current implementation
+# (0x24e1...42d72 at the time of writing): the proxy address is the
+# canonical entry point and survives implementation upgrades.
+SEPOLIA_UNIVERSAL_RESOLVER_V2 = "0xeeeeeeee14d718c2b47d9923deab1335e144eeee"
 # Function and error selectors (Keccak-256 of the canonical signature,
 # first four bytes). Pinned as constants and cross-checked against
 # _keccak256 by the test suite.
@@ -80,6 +86,7 @@ _OFFCHAIN_LOOKUP_SELECTOR = bytes.fromhex("556f1830")  # OffchainLookup(address,
 _MAX_CCIP_ROUNDS = 4
 _GATEWAY_TIMEOUT_SECONDS = 10
 _GATEWAY_MAX_BYTES = 262144
+_LOOKUP_TIMEOUT_SECONDS = 30
 # Deliberately ASCII-strict: identity claims are validated conservatively
 # and anything unusual fails closed as unresolved rather than being
 # normalized into a different name.
@@ -128,7 +135,17 @@ def create_provider(config: dict):
             "installed. Install web3 to enable ENS verification; all other "
             "D/Accord tools work without it."
         ) from None
-    return Web3(Web3.HTTPProvider(config["rpc_url"], request_kwargs={"timeout": 20}))
+    provider = Web3.HTTPProvider(config["rpc_url"], request_kwargs={"timeout": 20})
+    # Never let web3.py follow OffchainLookup URLs itself: that handler
+    # would request contract-supplied URLs (including http/private
+    # targets) outside this module's HTTPS-only gateway checks. The
+    # Sepolia path handles EIP-3668 manually below; mainnet ENS calls
+    # likewise must not trigger automatic CCIP-read requests.
+    try:
+        provider.global_ccip_read_enabled = False
+    except Exception:
+        pass
+    return Web3(provider)
 
 
 def normalize_name(name: Any) -> str | None:
@@ -291,27 +308,38 @@ def _abi_encode_bytes_pair(first: bytes, second: bytes) -> bytes:
 
 
 def _abi_decode_resolve_result(raw: bytes) -> bytes | None:
-    """Decode a Universal Resolver ``(bytes, address)`` return value."""
-    if len(raw) < 64:
+    """Decode a Universal Resolver ``(bytes, address)`` return value.
+
+    Strict canonical ABI only: exact offset, zero address padding,
+    exact total length, zero tail padding. Anything else fails closed
+    rather than being reinterpreted as a different result.
+    """
+    if len(raw) < 96:
         return None
     offset = int.from_bytes(raw[0:32], "big")
-    if offset + 32 > len(raw):
+    if offset != 64 or raw[32:44] != b"\x00" * 12:
         return None
     length = int.from_bytes(raw[offset:offset + 32], "big")
-    if offset + 32 + length > len(raw):
+    padded = ((length + 31) // 32) * 32
+    if len(raw) != offset + 32 + padded:
+        return None
+    if raw[offset + 32 + length:] != b"\x00" * (padded - length):
         return None
     return raw[offset + 32:offset + 32 + length]
 
 
 def _abi_decode_string(raw: bytes) -> str | None:
-    """Decode an ABI-encoded string (offset, length, UTF-8 data)."""
+    """Decode an ABI-encoded string, strict canonical form only."""
     if len(raw) < 64:
         return None
     offset = int.from_bytes(raw[0:32], "big")
-    if offset + 32 > len(raw):
+    if offset != 32:
         return None
     length = int.from_bytes(raw[offset:offset + 32], "big")
-    if offset + 32 + length > len(raw):
+    padded = ((length + 31) // 32) * 32
+    if len(raw) != offset + 32 + padded:
+        return None
+    if raw[offset + 32 + length:] != b"\x00" * (padded - length):
         return None
     try:
         return raw[offset + 32:offset + 32 + length].decode("utf-8")
@@ -408,7 +436,7 @@ def _eth_call(w3: Any, to: str, data: bytes) -> tuple[bytes | None, bytes | None
     resolution loop treats exactly like an opaque revert.
     """
     try:
-        result = w3.eth.call({"to": to, "data": data})
+        result = w3.eth.call({"to": to, "data": data}, ccip_read_enabled=False)
     except Exception as exc:
         return None, _extract_revert_data(exc)
     if isinstance(result, str):  # some providers/fakes return hex strings
@@ -421,16 +449,51 @@ def _eth_call(w3: Any, to: str, data: bytes) -> tuple[bytes | None, bytes | None
     return bytes(result), None
 
 
-def _ccip_gateway_fetch(url: str, sender: str, call_data: bytes) -> bytes | None:
+class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only to validated HTTPS targets."""
+
+    max_redirections = 3
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _gateway_url_allowed(newurl):
+            raise urllib.error.HTTPError(
+                newurl, code, "redirect to non-HTTPS or private target refused",
+                headers, fp,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _gateway_url_allowed(url: str) -> bool:
+    """HTTPS URL with a public host; no credentials, no private IPs."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except Exception:
+        return False
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    if parsed.username or parsed.password:
+        return False
+    host = parsed.hostname.rstrip(".").lower()
+    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return ip.is_global
+
+
+def _ccip_gateway_fetch(url: str, sender: str, call_data: bytes,
+                        timeout: float | None = None) -> bytes | None:
     """Ask one CCIP-read gateway for its signed response data (EIP-3668).
 
-    GET with ``{sender}``/``{data}`` substitution when the URL template
-    has placeholders, otherwise a POST of the JSON form. Returns the
-    response's ``data`` bytes, or None on any failure. HTTPS only; the
-    response must be a small JSON object with a hex ``data`` field.
+    Per EIP-3668, a URL template containing ``{data}`` is fetched with
+    GET; otherwise (including ``{sender}``-only templates) the JSON
+    form is POSTed to the sender-substituted URL. HTTPS only, including
+    every redirect hop; private/loopback literal targets are refused.
     """
     try:
-        if "{sender}" in url or "{data}" in url:
+        if "{data}" in url:
             target = url.replace("{sender}", sender).replace(
                 "{data}", "0x" + call_data.hex()
             )
@@ -438,17 +501,24 @@ def _ccip_gateway_fetch(url: str, sender: str, call_data: bytes) -> bytes | None
                 target, headers={"Accept": "application/json"}
             )
         else:
+            target = url.replace("{sender}", sender)
             body = json.dumps(
                 {"sender": sender, "data": "0x" + call_data.hex()}
             ).encode("utf-8")
             request = urllib.request.Request(
-                url,
+                target,
                 data=body,
                 headers={"Accept": "application/json", "Content-Type": "application/json"},
             )
-        if not request.full_url.startswith("https://"):
+        if not _gateway_url_allowed(request.full_url):
             return None
-        with urllib.request.urlopen(request, timeout=_GATEWAY_TIMEOUT_SECONDS) as response:
+        opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+        budget = _GATEWAY_TIMEOUT_SECONDS if timeout is None else timeout
+        if budget <= 0:
+            return None
+        with opener.open(request, timeout=min(_GATEWAY_TIMEOUT_SECONDS, budget)) as response:
+            if not _gateway_url_allowed(response.geturl()):
+                return None
             payload = response.read(_GATEWAY_MAX_BYTES + 1)
         if len(payload) > _GATEWAY_MAX_BYTES:
             return None
@@ -472,7 +542,10 @@ def _v2_resolve_raw(w3: Any, name: str, inner_call: bytes) -> bytes | None:
     """
     to = _checksum(w3, SEPOLIA_UNIVERSAL_RESOLVER_V2)
     data = _RESOLVE_SELECTOR + _abi_encode_bytes_pair(_dns_encode(name), inner_call)
+    deadline = time.monotonic() + _LOOKUP_TIMEOUT_SECONDS
     for _round in range(_MAX_CCIP_ROUNDS + 1):
+        if time.monotonic() >= deadline:
+            return None
         result, revert = _eth_call(w3, to, data)
         if result is not None:
             return _abi_decode_resolve_result(result)
@@ -481,9 +554,19 @@ def _v2_resolve_raw(w3: Any, name: str, inner_call: bytes) -> bytes | None:
         lookup = _abi_decode_offchain_lookup(revert)
         if lookup is None:
             return None
+        # The lookup must come from the contract we actually called;
+        # otherwise a nested revert could redirect the proof callback
+        # (and gateway traffic) to an unrelated contract.
+        if lookup["sender"].lower() != to.lower():
+            return None
         response = None
         for url in lookup["urls"]:
-            response = _ccip_gateway_fetch(url, lookup["sender"], lookup["call_data"])
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            response = _ccip_gateway_fetch(
+                url, lookup["sender"], lookup["call_data"], timeout=remaining
+            )
             if response is not None:
                 break
         if response is None:
@@ -499,9 +582,9 @@ def _v2_resolve_address(w3: Any, normalized: str) -> str | None:
     """Forward-resolve a name on Sepolia through ENSv2, or None."""
     inner = _ADDR_SELECTOR + _namehash(normalized)
     response = _v2_resolve_raw(w3, normalized, inner)
-    if response is None or len(response) < 32:
+    if response is None or len(response) != 32 or response[:12] != b"\x00" * 12:
         return None
-    candidate = "0x" + response[-32:].hex()[-40:]
+    candidate = "0x" + response[12:].hex()
     if int(candidate, 16) == 0:
         return None
     return normalize_address(w3, candidate)

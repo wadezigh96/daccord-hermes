@@ -76,7 +76,7 @@ the Sepolia ENS app (for example `daccord.eth`, registered 4 December
 2026) exist only in ENSv2. The module therefore resolves Sepolia names
 through the ENSv2 **Universal Resolver**:
 
-- Address: `0x24e1d8e068620b647ca097f961a61055f4f42d72`, taken from
+- Address: `0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe` (the stable upgradable proxy, not the current implementation), taken from
   the official ENS deployments page
   (https://docs.ens.domains/learn/deployments/, read 4 December 2026)
   and verified with `eth_getCode` on Sepolia before being trusted.

@@ -909,7 +909,7 @@ def register(ctx):
                            "message": f"{tool} would be blocked." if blocked else f"{tool} is allowed."})
 
     ctx.register_tool(name="daccord_agent_register", toolset="daccord",
-        schema={"name": "daccord_agent_register", "description": "Register a Hermes catalog agent or A2A agent for local ranking. Does not install, connect, fetch remote cards, or execute agents. Optional ens_name and eth_address record the agent's claimed ENS identity; when a mainnet RPC is configured (DACCORD_ENS_RPC_URL), ranking summaries verify the claim against ENS as an advisory identity signal that never affects the performance score.", "parameters": {"type": "object", "properties": {
+        schema={"name": "daccord_agent_register", "description": "Register a Hermes catalog agent or A2A agent for local ranking. Does not install, connect, fetch remote cards, or execute agents. Optional ens_name and eth_address record the agent's claimed ENS identity; when a mainnet or Sepolia RPC is configured (DACCORD_ENS_RPC_URL), ranking summaries verify the claim against ENS as an advisory identity signal that never affects the performance score.", "parameters": {"type": "object", "properties": {
             "agent_id": {"type": "string"}, "name": {"type": "string"},
             "kind": {"type": "string", "enum": ["hermes", "a2a"]},
             "capabilities": {"type": "array", "items": {"type": "string"}},
@@ -951,7 +951,7 @@ def register(ctx):
         schema={"name": "daccord_x402_fetch", "description": "Fetch an http(s) URL, paying an x402 'exact' USDC payment if the server answers 402 Payment Required. Refused before signing unless the operator has set DACCORD_ETH_PRIVATE_KEY, DACCORD_X402_ENABLED=true, and a DACCORD_X402_MAX_AMOUNT_USDC per-payment cap, and the 402's network matches DACCORD_X402_NETWORK. Non-402 responses are returned unpaid.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "method": {"type": "string", "enum": ["GET", "POST"]}, "json_body": {"type": "object"}}, "required": ["url"]}},
         handler=x402_fetch)
     ctx.register_tool(name="daccord_ens_verify", toolset="daccord",
-        schema={"name": "daccord_ens_verify", "description": "Verify a claimed ENS identity against Ethereum Mainnet ENS: resolves an ENS name to its address and/or reverse-resolves an address to its primary ENS name, returning verified, mismatch, resolved, or unresolved. Read-only; never signs or sends. Requires the operator to configure DACCORD_ENS_RPC_URL with a mainnet RPC endpoint (see docs/ENS.md); unconfigured or non-mainnet endpoints always report unresolved.", "parameters": {"type": "object", "properties": {"ens_name": {"type": "string"}, "address": {"type": "string"}}}},
+        schema={"name": "daccord_ens_verify", "description": "Verify a claimed ENS identity against ENS: resolves an ENS name to its address and/or reverse-resolves an address to its primary ENS name, returning verified, mismatch, resolved, or unresolved. Read-only; never signs or sends. Requires the operator to configure DACCORD_ENS_RPC_URL with an Ethereum mainnet (ENSv1) or Sepolia (ENSv2) RPC endpoint (see docs/ENS.md); unconfigured or unsupported-chain endpoints always report unresolved.", "parameters": {"type": "object", "properties": {"ens_name": {"type": "string"}, "address": {"type": "string"}}}},
         handler=ens_verify)
 
     def on_pre_tool(tool_name, args=None, **kwargs):
