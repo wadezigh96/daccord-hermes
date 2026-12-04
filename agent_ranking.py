@@ -16,6 +16,8 @@ TIERS = (("MYTHIC", 90.0), ("LEGEND", 80.0), ("EPIC", 70.0))
 TIER_ORDER = {"MYTHIC": 5, "LEGEND": 4, "EPIC": 3, "DEVELOPING": 2, "UNRANKED": 1}
 _TOKEN_RE = re.compile(r"[a-z0-9]{2,}")
 _ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._:-]{1,79}$")
+_ENS_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$")
+_ETH_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
 
 def _tokens(value):
@@ -51,9 +53,16 @@ def _is_clean_https_url(value):
 
 
 class AgentRegistry:
-    """Small local registry; no network calls, installs, or agent execution."""
+    """Small local registry; no network calls, installs, or agent execution.
 
-    def __init__(self, data_dir):
+    An optional identity verifier may be injected (see
+    ``set_identity_verifier``); the registry itself still performs no
+    network calls, and verification results are advisory only — they are
+    reported alongside, never blended into, the performance score.
+    """
+
+    def __init__(self, data_dir, identity_verifier=None):
+        self._identity_verifier = identity_verifier
         self._data_dir_provider = data_dir if callable(data_dir) else None
         self.data_dir = Path(data_dir() if callable(data_dir) else data_dir).expanduser()
         self.path = self.data_dir / "agents.json"
@@ -120,8 +129,19 @@ class AgentRegistry:
         tmp.write_text(payload + "\n", encoding="utf-8")
         tmp.replace(self.path)
 
+    def set_identity_verifier(self, verifier):
+        """Attach a callable (ens_name, eth_address) -> identity dict.
+
+        The callable is supplied by the plugin (backed by ens_identity.py)
+        so the registry stays network-free on its own. A verifier result
+        is surfaced in summaries as ``identity``; a verifier that raises
+        or returns nonsense degrades to ``unresolved``, never to verified.
+        """
+        self._identity_verifier = verifier
+
     def register(self, agent_id, name, kind, capabilities, source,
-                 endpoint="", install_ref="", description=""):
+                 endpoint="", install_ref="", description="",
+                 ens_name="", eth_address=""):
         with self._lock:
             self._refresh_profile()
         agent_id = str(agent_id or "").strip()
@@ -131,6 +151,12 @@ class AgentRegistry:
         endpoint = str(endpoint or "").strip()
         install_ref = str(install_ref or "").strip()[:300]
         description = str(description or "").strip()[:500]
+        ens_name = str(ens_name or "").strip().lower()[:255]
+        eth_address = str(eth_address or "").strip()
+        if ens_name and not _ENS_NAME_RE.fullmatch(ens_name):
+            raise ValueError("ens_name must be a well-formed ENS name such as agent.eth")
+        if eth_address and not _ETH_ADDRESS_RE.fullmatch(eth_address):
+            raise ValueError("eth_address must be a 0x-prefixed 40-hex-character Ethereum address")
         caps = sorted({str(x).strip().lower()[:60] for x in
                        (capabilities if isinstance(capabilities, list) else [])
                        if str(x).strip()})[:40]
@@ -167,11 +193,14 @@ class AgentRegistry:
                 and previous.get("endpoint", "") == endpoint
                 and previous.get("install_ref", "") == install_ref
                 and previous.get("capabilities") == caps
+                and previous.get("ens_name", "") == ens_name
+                and previous.get("eth_address", "") == eth_address
             )
             self.agents[agent_id] = {
                 "id": agent_id, "name": name, "kind": kind,
                 "capabilities": caps, "source": source, "endpoint": endpoint,
                 "install_ref": install_ref, "description": description,
+                "ens_name": ens_name, "eth_address": eth_address,
                 "registered_at": previous.get("registered_at", time.time()) if same_identity else time.time(),
                 "observations": previous.get("observations", []) if same_identity else [],
                 "status": "source_unverified_not_installed" if kind == "hermes" else "source_unverified_not_connected",
@@ -251,11 +280,32 @@ class AgentRegistry:
         # A missing quality score is neutral, not silently treated as perfect.
         score = (0.4 * avg_fit + 0.4 * success_rate + 0.2 * avg_quality) if avg_quality is not None else (0.5 * avg_fit + 0.5 * success_rate)
         durations = [float(e["duration_seconds"]) for e in events if isinstance(e.get("duration_seconds"), (int, float))]
+        ens_name = agent.get("ens_name", "")
+        eth_address = agent.get("eth_address", "")
+        # Identity is a separate evidence signal: it is reported next to the
+        # performance score and never blended into it. Without a claimed
+        # identity there is nothing to check; without an injected verifier
+        # the claim stays unchecked; a failing verifier fails closed.
+        identity = {"status": "not_provided", "ens_name": None, "address": None}
+        if ens_name or eth_address:
+            identity = {"status": "not_checked",
+                        "ens_name": ens_name or None, "address": eth_address or None}
+            if self._identity_verifier is not None:
+                try:
+                    verified = self._identity_verifier(ens_name or None, eth_address or None)
+                except Exception:
+                    verified = None
+                if isinstance(verified, dict) and isinstance(verified.get("status"), str):
+                    identity = verified
+                else:
+                    identity = {"status": "unresolved",
+                                "ens_name": ens_name or None, "address": eth_address or None}
         return {
             "id": agent["id"], "name": agent["name"], "kind": agent["kind"],
             "capabilities": agent["capabilities"], "source": agent["source"],
             "endpoint": agent.get("endpoint", ""), "install_ref": agent.get("install_ref", ""),
             "description": agent.get("description", ""), "status": agent["status"],
+            "ens_name": ens_name, "eth_address": eth_address, "identity": identity,
             "source_verified": False,
             "observations": n, "success_rate": round(success_rate, 2),
             "average_task_fit": round(avg_fit, 2),

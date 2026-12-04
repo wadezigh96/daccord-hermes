@@ -21,7 +21,7 @@ _VERBOSE = os.getenv("DACCORD_VERBOSE", "").strip().lower() in {"1", "true", "ye
 if _VERBOSE:
     logger.setLevel(logging.INFO)
 
-OWN_TOOLS = {"daccord_route", "daccord_status", "daccord_guard", "daccord_agent_register", "daccord_agent_complete", "daccord_agent_rank", "daccord_eth_status", "daccord_eth_send", "daccord_x402_status", "daccord_x402_fetch"}
+OWN_TOOLS = {"daccord_route", "daccord_status", "daccord_guard", "daccord_agent_register", "daccord_agent_complete", "daccord_agent_rank", "daccord_eth_status", "daccord_eth_send", "daccord_x402_status", "daccord_x402_fetch", "daccord_ens_verify"}
 STOP_WORDS = {"a", "an", "and", "are", "as", "at", "by", "for", "from", "how", "i", "in", "into", "is", "it", "of", "on", "or", "please", "the", "to", "use", "with", "check", "find", "do", "this", "that", "me", "my"}
 FAILURE_PREFIXES = ("error:", "error ", "failed:", "failed ", "failure:", "failure ", "command not found", "no such file or directory", "permission denied", "traceback (most recent call last)", "exception:", "timed out", "timeout:")
 _ROUTE_WEIGHTS = {"task_fit": 0.40, "reliability": 0.25, "rarity": 0.20, "restraint": 0.15}
@@ -676,6 +676,53 @@ def register(ctx):
         except eth_module.EthError as exc:
             return json.dumps({"sent": False, "error": str(exc)})
 
+    # Load the optional ENS identity module from this plugin directory.
+    # It is stdlib-only at import time and read-only in operation: it
+    # resolves ENS names/addresses through the configured mainnet RPC and
+    # never signs or sends anything. The registry stays network-free; the
+    # verifier closure below is injected into it so agent summaries can
+    # carry an advisory identity signal next to the performance score.
+    ens_module = None
+    try:
+        ens_module_path = Path(__file__).with_name("ens_identity.py")
+        ens_spec = importlib.util.spec_from_file_location("daccord_ens_identity", ens_module_path)
+        if ens_spec and ens_spec.loader:
+            ens_module = importlib.util.module_from_spec(ens_spec)
+            ens_spec.loader.exec_module(ens_module)
+    except Exception as exc:
+        logger.warning("D/Accord ENS identity unavailable: %s", exc)
+
+    def _ens_verify(ens_name, eth_address):
+        """Fail-closed ENS verification for registry summaries and the tool."""
+        if ens_module is None:
+            return {"status": "unresolved", "ens_name": ens_name, "address": eth_address,
+                    "reason": "ENS identity module unavailable."}
+        config = ens_module.load_config()
+        if not config["configured"]:
+            return {"status": "unresolved", "ens_name": ens_name, "address": eth_address,
+                    "reason": "ENS identity is not configured: set DACCORD_ENS_RPC_URL "
+                              "to an Ethereum mainnet RPC endpoint."}
+        try:
+            w3 = ens_module.create_provider(config)
+        except ens_module.EnsError as exc:
+            return {"status": "unresolved", "ens_name": ens_name, "address": eth_address,
+                    "reason": str(exc)}
+        return ens_module.verify_identity(w3, ens_name, eth_address)
+
+    if agent_registry is not None and ens_module is not None:
+        agent_registry.set_identity_verifier(_ens_verify)
+
+    def ens_verify(args, **kwargs):
+        args = args if isinstance(args, dict) else {}
+        if ens_module is None:
+            return json.dumps({"available": False, "status": "unresolved",
+                               "error": "ENS identity module unavailable."})
+        result = _ens_verify(args.get("ens_name"), args.get("address"))
+        result = dict(result)
+        config = ens_module.load_config()
+        result["available"] = bool(config["configured"])
+        return json.dumps(result)
+
     # Load the optional x402 payment module from this plugin directory.
     # It is stdlib-only at import time; eth_account (which ships with
     # web3) is imported lazily inside the module when a payment is
@@ -724,6 +771,7 @@ def register(ctx):
                 args.get("capabilities"), args.get("source"),
                 endpoint=args.get("endpoint", ""), install_ref=args.get("install_ref", ""),
                 description=args.get("description", ""),
+                ens_name=args.get("ens_name", ""), eth_address=args.get("eth_address", ""),
             )
             _emit_agent_rank(agent_registry.rank(""))
             return json.dumps({"registered": True, "agent": item,
@@ -860,12 +908,13 @@ def register(ctx):
                            "message": f"{tool} would be blocked." if blocked else f"{tool} is allowed."})
 
     ctx.register_tool(name="daccord_agent_register", toolset="daccord",
-        schema={"name": "daccord_agent_register", "description": "Register a Hermes catalog agent or A2A agent for local ranking. Does not install, connect, fetch remote cards, or execute agents.", "parameters": {"type": "object", "properties": {
+        schema={"name": "daccord_agent_register", "description": "Register a Hermes catalog agent or A2A agent for local ranking. Does not install, connect, fetch remote cards, or execute agents. Optional ens_name and eth_address record the agent's claimed ENS identity; when a mainnet RPC is configured (DACCORD_ENS_RPC_URL), ranking summaries verify the claim against ENS as an advisory identity signal that never affects the performance score.", "parameters": {"type": "object", "properties": {
             "agent_id": {"type": "string"}, "name": {"type": "string"},
             "kind": {"type": "string", "enum": ["hermes", "a2a"]},
             "capabilities": {"type": "array", "items": {"type": "string"}},
             "source": {"type": "string"}, "endpoint": {"type": "string"},
-            "install_ref": {"type": "string"}, "description": {"type": "string"}},
+            "install_ref": {"type": "string"}, "description": {"type": "string"},
+            "ens_name": {"type": "string"}, "eth_address": {"type": "string"}},
             "required": ["agent_id", "name", "kind", "capabilities", "source"]}},
         handler=agent_register)
     ctx.register_tool(name="daccord_agent_complete", toolset="daccord",
@@ -900,6 +949,9 @@ def register(ctx):
     ctx.register_tool(name="daccord_x402_fetch", toolset="daccord",
         schema={"name": "daccord_x402_fetch", "description": "Fetch an http(s) URL, paying an x402 'exact' USDC payment if the server answers 402 Payment Required. Refused before signing unless the operator has set DACCORD_ETH_PRIVATE_KEY, DACCORD_X402_ENABLED=true, and a DACCORD_X402_MAX_AMOUNT_USDC per-payment cap, and the 402's network matches DACCORD_X402_NETWORK. Non-402 responses are returned unpaid.", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "method": {"type": "string", "enum": ["GET", "POST"]}, "json_body": {"type": "object"}}, "required": ["url"]}},
         handler=x402_fetch)
+    ctx.register_tool(name="daccord_ens_verify", toolset="daccord",
+        schema={"name": "daccord_ens_verify", "description": "Verify a claimed ENS identity against Ethereum Mainnet ENS: resolves an ENS name to its address and/or reverse-resolves an address to its primary ENS name, returning verified, mismatch, resolved, or unresolved. Read-only; never signs or sends. Requires the operator to configure DACCORD_ENS_RPC_URL with a mainnet RPC endpoint (see docs/ENS.md); unconfigured or non-mainnet endpoints always report unresolved.", "parameters": {"type": "object", "properties": {"ens_name": {"type": "string"}, "address": {"type": "string"}}}},
+        handler=ens_verify)
 
     def on_pre_tool(tool_name, args=None, **kwargs):
         tool = str(tool_name or "")

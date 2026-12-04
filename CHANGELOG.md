@@ -10,6 +10,27 @@ preparation, and work developed during the event window (3–10 December
 _Substantive in-window work will be recorded here, dated, as it lands.
 Nothing in this section existed before the window opened._
 
+- **4 December 2026 — ENS identity verification, released as v2.3.0.**
+  New module `ens_identity.py` plus the `daccord_ens_verify` tool:
+  agents registering with D/Accord may claim an ENS name
+  (`ens_name`, e.g. `agent.eth`) and/or an Ethereum address
+  (`eth_address`), and the claim is checked against the live ENS
+  registry instead of being trusted — forward resolution of the name,
+  and reverse resolution of the address whose primary name is only
+  trusted when it forward-resolves back. Results (`verified`,
+  `mismatch`, `resolved`, `unresolved`) appear in agent summaries and
+  ranking output as an advisory `identity` signal alongside, never
+  inside, the performance score; the ranking weights are unchanged.
+  Verification is read-only (no keys, no transactions), off unless the
+  operator sets `DACCORD_ENS_RPC_URL`, gated to Ethereum mainnet (any
+  other chain reports `unresolved`), and fail-closed on every error.
+  The registry itself stays network-free: the plugin injects the
+  verifier, and claiming a different ENS identity resets an agent's
+  observation history like any other identity change. Covered by
+  `tests/test_ens_identity.py` with fully mocked ENS/provider fakes;
+  documented in docs/ENS.md and README section 9. Developed during the
+  event window.
+
 ## Pre-event preparation — 1 December 2026 (before the event window)
 
 - Released **D/Accord v2.2.0**: added the x402 payment module

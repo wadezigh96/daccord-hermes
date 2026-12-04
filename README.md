@@ -1,4 +1,4 @@
-# D/Accord 2.2.0 (formerly Rariflat)
+# D/Accord 2.3.0 (formerly Rariflat)
 
 D/Accord — defensive acceleration for the agent economy. It adds live status characters, evidence-based tool and Hermes/A2A agent ranking, observed completion metrics, and an **opt-in** failure-streak / repeated-call guard to Hermes Agent. Since the D/Accord rebrand, plugin and tool identifiers use the `daccord` prefix throughout — tool names, the `/daccord` command, environment variables, and storage paths; releases before the rebrand used the `rariflat` prefix.
 
@@ -44,7 +44,7 @@ Each recommendation includes the measured factor values, use/repeat counts, and 
 The D/Accord catalog entry has been merged, but the upstream Hermes catalog currently pins an older revision that declares only three tools and two hooks. The current branch contains eight tools and four hooks. Until a separate SHA-bump PR is reviewed and merged upstream, install this exact branch commit as a custom source:
 
 ```bash
-hermes plugins install wadezigh96/daccord-hermes --ref 3d8b826d861d278c6ea561ba661d95eb106e4cf7
+hermes plugins install wadezigh96/daccord-hermes --ref fb6bb6bb90c4303a6e7fa54f55eeb75894d0d524
 ```
 
 The `--ref` value is the immutable 40-character SHA for the exact plugin source revision that passed the branch test suite and official Hermes validation. This is a custom Git install, not a catalog-provenance install; review the source and accept Hermes' normal install/enable prompts. The command uses Hermes' documented Git installation flow and does not request automatic enablement. Review and accept any dependency-consent prompt shown by Hermes. Enable the plugin separately only after reviewing its configuration and deciding to activate it. For future source changes, update this pin only after the exact commit has passed tests and Hermes validation. Users installing by catalog name will receive the upstream catalog's currently reviewed older pin until its separate SHA-bump PR is merged.
@@ -145,13 +145,17 @@ Two tools give the agent a small, operator-gated Ethereum wallet: `daccord_eth_s
 
 Two tools let the agent pay for HTTP resources that charge per call under the [x402](https://www.x402.org) protocol: `daccord_x402_status` (payer address, network, cap, USDC balance) and `daccord_x402_fetch` (fetch a URL; if the server answers `402 Payment Required`, sign an EIP-3009 USDC payment under the operator's guards and retry once with the `X-PAYMENT` header). Paying is off by default and configured only through environment variables — it reuses the Ethereum wallet key, requires an explicit enable flag plus a per-payment cap in USDC, refuses any 402 whose network differs from the configured one, and defaults to Base Sepolia testnet (Base mainnet only when explicitly selected). Signing uses `eth_account`, which ships with the optional `web3` package; without it the plugin works normally and payments report unavailable. Full setup and the safety model: [docs/X402.md](docs/X402.md).
 
+### 9. Optional ENS identity verification
+
+Registered agents can claim an ENS identity — an `ens_name` such as `agent.eth` and/or an `eth_address` — and D/Accord verifies the claim against the Ethereum Name Service instead of trusting it: `daccord_ens_verify` resolves a name to its address and reverse-resolves an address to its primary name (trusted only when it forward-resolves back), returning `verified`, `mismatch`, `resolved`, or `unresolved`. Ranking summaries carry the result as an advisory `identity` signal alongside — never inside — the performance score. Verification is read-only, off unless the operator sets `DACCORD_ENS_RPC_URL`, gated to Ethereum mainnet (any other chain reports `unresolved`), and fail-closed on every error. It uses the same optional `web3` package as the wallet tools; without it the plugin works normally and ENS reports unavailable. Full setup and the safety model: [docs/ENS.md](docs/ENS.md).
+
 ## Data handling and reset
 
 - Scores are stored locally at `<active HERMES_HOME>/plugin-data/daccord/scores.json` through Hermes' profile-aware `plugin_data_dir()` API, unless `DACCORD_DATA_DIR` is set.
 - Tool arguments are inspected in memory to learn non-secret task tokens and build repeated-call fingerprints.
 - Credential-like fields and recognized inline secret patterns are filtered before token learning and fingerprinting. No raw arguments or credentials are intentionally persisted.
 - Set `DACCORD_LEARN_ARGS=0` to disable argument-token learning; repeated-call fingerprints remain local and continue to exclude recognized credential fields.
-- The core scoring, routing, and guard features do not initiate network requests, telemetry, or subprocess execution. The only exceptions are the optional Ethereum wallet tools (section 7) and x402 payment tools (section 8): when an operator configures them, the wallet tools contact the single configured RPC endpoint, and `daccord_x402_fetch` contacts the URL it is asked to fetch (and the configured Base RPC endpoint for balance reporting); they are inactive otherwise.
+- The core scoring, routing, and guard features do not initiate network requests, telemetry, or subprocess execution. The only exceptions are the optional Ethereum wallet tools (section 7), the x402 payment tools (section 8), and ENS identity verification (section 9): when an operator configures them, the wallet tools contact the single configured RPC endpoint, `daccord_x402_fetch` contacts the URL it is asked to fetch (and the configured Base RPC endpoint for balance reporting), and ENS verification contacts only the single configured mainnet RPC endpoint, only when an agent with a claimed ENS identity is ranked or `daccord_ens_verify` is called; they are inactive otherwise.
 - Review your own tool payloads and environment before enabling plugins; pattern-based redaction cannot guarantee detection of every possible secret format.
 - Clear learned scores with:
 
