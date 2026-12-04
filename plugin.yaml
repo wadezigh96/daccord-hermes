@@ -1,6 +1,6 @@
 name: daccord
-version: "2.2.0"
-description: Live tool-call status, reliability scoring, task-aware recommendations using measured rarity and restraint, evidence-based Hermes/A2A agent ranking, an opt-in failure-streak and repeated-call loop guard, optional operator-gated Ethereum wallet tools (status and capped ETH sends, Sepolia by default), and optional operator-gated x402 payment tools (capped USDC pay-per-call over HTTP 402, Base Sepolia by default).
+version: "2.3.0"
+description: Live tool-call status, reliability scoring, task-aware recommendations using measured rarity and restraint, evidence-based Hermes/A2A agent ranking, an opt-in failure-streak and repeated-call loop guard, optional operator-gated Ethereum wallet tools (status and capped ETH sends, Sepolia by default), optional operator-gated x402 payment tools (capped USDC pay-per-call over HTTP 402, Base Sepolia by default), and optional ENS identity verification for registered agents (mainnet ENS name/address resolution reported as an advisory identity signal in agent ranking, read-only).
 manifest_version: 2
 api_version: 1
 license: MIT
@@ -18,6 +18,7 @@ provides_tools:
   - daccord_eth_send
   - daccord_x402_status
   - daccord_x402_fetch
+  - daccord_ens_verify
 provides_hooks:
   - pre_tool_call
   - post_tool_call
