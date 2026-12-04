@@ -6,6 +6,20 @@ It is designed to make tool activity easier to understand, help operators compar
 
 - [Agent ranking: Hermes + A2A, tiers, and live completion metrics](docs/AGENT_RANKING.md)
 
+## ENS identity — daccord.eth
+
+D/Accord's own identity is an ENS name: **daccord.eth**, registered on Sepolia in the
+ENSv2 deployment (six years, through December 2032) and resolving to the operator
+wallet. The shipped plugin verifies that pairing live, in both directions, and reports
+`verified` — try it with `daccord_ens_verify` against any Sepolia ENS endpoint.
+
+The same verification is available to every ranked agent: an agent registers with an
+`ens_name` and an `eth_address`, and D/Accord checks the claim on-chain instead of
+trusting it — Ethereum mainnet through ENSv1, Sepolia through the ENSv2 Universal
+Resolver with EIP-3668 CCIP-read lookups proven on-chain. Verification is read-only
+and fail-closed, and the identity result is reported **alongside** the evidence score,
+never inside it. Full design, setup, and the recorded live proof: [docs/ENS.md](docs/ENS.md).
+
 ## Problems D/Accord helps address
 
 | Operational problem | How D/Accord helps | Important limitation |
