@@ -8,7 +8,7 @@ HERMES_HOME="$TMP/hermes" "$ROOT/install.sh"
 
 PLUGIN="$TMP/hermes/plugins/daccord"
 DESKTOP="$TMP/hermes/desktop-plugins/daccord"
-for file in plugin.yaml __init__.py agent_ranking.py eth_wallet.py ens_identity.py desktop/plugin.js desktop/event-contract.mjs; do
+for file in plugin.yaml __init__.py agent_ranking.py eth_wallet.py ens_identity.py x402_payments.py desktop/plugin.js desktop/event-contract.mjs; do
   test -f "$PLUGIN/$file"
 done
 for file in plugin.js event-contract.mjs; do
