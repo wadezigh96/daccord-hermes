@@ -13,6 +13,10 @@ ENSv2 deployment (six years, through December 2032) and resolving to the operato
 wallet. The shipped plugin verifies that pairing live, in both directions, and reports
 `verified` — try it with `daccord_ens_verify` against any Sepolia ENS endpoint.
 
+The demo agents hold their own names under it: **scout.daccord.eth** and
+**herald.daccord.eth**, issued from daccord.eth's own ENSv2 subregistry, each resolving
+to the operator wallet and verified live by the plugin (status `verified`).
+
 The same verification is available to every ranked agent: an agent registers with an
 `ens_name` and an `eth_address`, and D/Accord checks the claim on-chain instead of
 trusting it — Ethereum mainnet through ENSv1, Sepolia through the ENSv2 Universal
