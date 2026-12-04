@@ -125,8 +125,8 @@ def test_resolve_name_unknown_returns_none():
     assert ens.resolve_name(w3, NAME) is None
 
 
-def test_resolve_name_blocked_off_mainnet():
-    w3 = FakeW3(chain_id=11155111, records={NAME: ADDRESS})
+def test_resolve_name_blocked_on_unsupported_chain():
+    w3 = FakeW3(chain_id=17000, records={NAME: ADDRESS})
     assert ens.resolve_name(w3, NAME) is None
 
 
@@ -161,7 +161,7 @@ def test_reverse_resolve_requires_forward_confirmation():
 
 def test_reverse_resolve_unknown_and_off_mainnet():
     assert ens.reverse_resolve(mainnet_w3(), ADDRESS) is None
-    w3 = FakeW3(chain_id=11155111, records={NAME: ADDRESS},
+    w3 = FakeW3(chain_id=17000, records={NAME: ADDRESS},
                 primary={ADDRESS.lower(): NAME})
     assert ens.reverse_resolve(w3, ADDRESS) is None
     assert ens.reverse_resolve(mainnet_w3(), "not-an-address") is None
@@ -193,12 +193,22 @@ def test_verify_unresolved_for_unknown_name():
     assert result["resolved_address"] is None
 
 
-def test_verify_unresolved_off_mainnet_and_without_provider():
-    w3 = FakeW3(chain_id=11155111, records={NAME: ADDRESS})
+def test_verify_unresolved_on_unsupported_chain_and_without_provider():
+    w3 = FakeW3(chain_id=17000, records={NAME: ADDRESS})
     result = ens.verify_identity(w3, NAME, ADDRESS)
     assert result["status"] == "unresolved"
     assert "Mainnet" in result["reason"]
     assert ens.verify_identity(None, NAME, ADDRESS)["status"] == "unresolved"
+
+
+def test_verify_unresolved_on_sepolia_when_v2_lookup_fails():
+    # Sepolia is a supported chain (ENSv2), but this fake provider has no
+    # working Universal Resolver transport, so the claim fails closed.
+    w3 = FakeW3(chain_id=11155111, records={NAME: ADDRESS})
+    result = ens.verify_identity(w3, NAME, ADDRESS)
+    assert result["status"] == "unresolved"
+    assert result["chain_id"] == 11155111
+    assert "Sepolia (ENSv2)" in result["reason"]
 
 
 def test_verify_unresolved_for_malformed_claims_and_errors():

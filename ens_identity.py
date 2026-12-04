@@ -17,21 +17,26 @@ Safety model, in the same defensive style as the rest of D/Accord:
 
 - **Read-only.** This module never builds, signs, or sends a transaction
   and never touches a private key. It only reads the ENS registry and
-  resolvers through the configured RPC endpoint.
-- **Mainnet-gated.** ENS's canonical registry lives on Ethereum mainnet
-  (chain id 1). Every lookup first checks the provider's actual chain id
-  and refuses to resolve on any other chain, so a testnet or wrong-chain
+  resolvers through the configured RPC endpoint (plus, on the ENSv2
+  path, the read-only CCIP-read gateways a resolver itself names).
+- **Chain-gated.** Every lookup first checks the provider's actual chain
+  id and routes by it: Ethereum mainnet (chain id 1) resolves through
+  the classic ENS registry (ENSv1, via web3.py's ENS support); Sepolia
+  (chain id 11155111), where ENS now runs the ENSv2 contracts, resolves
+  through the ENSv2 Universal Resolver with full EIP-3668 CCIP-read
+  handling. Any other chain refuses to resolve, so a wrong-chain
   endpoint can never produce a misleading "verified".
 - **Fail-closed.** Anything that cannot be positively confirmed —
-  unconfigured, wrong chain, unknown name, provider error — is reported
-  as ``unresolved`` (or ``mismatch`` when ENS positively resolves a name
+  unconfigured, wrong chain, unknown name, gateway or provider error,
+  malformed or unverifiable CCIP-read proof — is reported as
+  ``unresolved`` (or ``mismatch`` when ENS positively resolves a name
   to a *different* address). An unresolved or mismatched identity is
   never treated as verified, and no exception escapes this module's
   public functions into the ranking flow.
 - **Off by default.** No endpoint is configured unless the operator sets
   ``DACCORD_ENS_RPC_URL`` (or reuses an explicitly set
   ``DACCORD_ETH_RPC_URL``). Unlike the wallet module there is no default
-  endpoint: silently querying a public mainnet RPC is an operator
+  endpoint: silently querying a public RPC is an operator
   decision, not a default.
 - ``web3`` is an optional dependency, imported lazily exactly as in
   ``eth_wallet.py``; without it the plugin loads normally and ENS
@@ -39,17 +44,42 @@ Safety model, in the same defensive style as the rest of D/Accord:
 """
 from __future__ import annotations
 
+import json
 import os
 import re
+import urllib.error
+import urllib.request
 from typing import Any, Mapping
 
 MAINNET_CHAIN_ID = 1
+SEPOLIA_CHAIN_ID = 11155111
+_SUPPORTED_CHAIN_IDS = (MAINNET_CHAIN_ID, SEPOLIA_CHAIN_ID)
 _CHAIN_NAMES = {
     1: "Ethereum Mainnet",
     5: "Goerli",
     17000: "Holesky",
     11155111: "Sepolia",
 }
+# ENSv2 Universal Resolver on Sepolia, taken from the official ENS
+# deployments page (https://docs.ens.domains/learn/deployments/, read
+# 4 December 2026) and verified live with eth_getCode on Sepolia before
+# being trusted. ENSv2 deployments are redeployed periodically; if
+# Sepolia resolution starts failing after a redeploy, update this
+# constant from the same page — the chain gate and fail-closed design
+# keep a stale address from ever producing a false "verified".
+SEPOLIA_UNIVERSAL_RESOLVER_V2 = "0x24e1d8e068620b647ca097f961a61055f4f42d72"
+# Function and error selectors (Keccak-256 of the canonical signature,
+# first four bytes). Pinned as constants and cross-checked against
+# _keccak256 by the test suite.
+_RESOLVE_SELECTOR = bytes.fromhex("9061b923")        # resolve(bytes,bytes)
+_ADDR_SELECTOR = bytes.fromhex("3b3b57de")           # addr(bytes32)
+_NAME_SELECTOR = bytes.fromhex("691f3431")           # name(bytes32)
+_OFFCHAIN_LOOKUP_SELECTOR = bytes.fromhex("556f1830")  # OffchainLookup(address,string[],bytes,bytes4,bytes)
+# EIP-3668: how many gateway round-trips a single resolution may take,
+# and the largest gateway response this module will read.
+_MAX_CCIP_ROUNDS = 4
+_GATEWAY_TIMEOUT_SECONDS = 10
+_GATEWAY_MAX_BYTES = 262144
 # Deliberately ASCII-strict: identity claims are validated conservatively
 # and anything unusual fails closed as unresolved rather than being
 # normalized into a different name.
@@ -64,7 +94,7 @@ class EnsError(Exception):
 
 
 class EnsUnavailable(EnsError):
-    """ENS is not configured, web3 is missing, or the chain is not mainnet."""
+    """ENS is not configured, web3 is missing, or the chain is unsupported."""
 
 
 def load_config(env: Mapping[str, str] | None = None) -> dict:
@@ -72,8 +102,9 @@ def load_config(env: Mapping[str, str] | None = None) -> dict:
 
     ``DACCORD_ENS_RPC_URL`` wins; an explicitly set ``DACCORD_ETH_RPC_URL``
     is reused when no ENS-specific endpoint is configured. The wallet
-    module's Sepolia *default* is never inherited — ENS needs mainnet, so
-    an unset configuration means ENS is off, not testnet.
+    module's Sepolia *default* is never inherited — an unset configuration
+    means ENS is off; the operator chooses the network by choosing the
+    endpoint (mainnet for ENSv1, Sepolia for ENSv2).
     """
     source = os.environ if env is None else env
     rpc_url = (source.get("DACCORD_ENS_RPC_URL") or "").strip()
@@ -87,7 +118,7 @@ def create_provider(config: dict):
     if not config.get("configured"):
         raise EnsUnavailable(
             "ENS identity is not configured: set DACCORD_ENS_RPC_URL to an "
-            "Ethereum mainnet RPC endpoint to enable ENS verification."
+            "Ethereum mainnet or Sepolia RPC endpoint to enable ENS verification."
         )
     try:
         from web3 import Web3
@@ -127,15 +158,375 @@ def normalize_address(w3: Any, value: Any) -> str | None:
     return candidate
 
 
+# --- Keccak-256 (stdlib-only) -------------------------------------------------
+# ENS namehash and the function/error selectors above need Keccak-256 —
+# the pre-NIST variant Ethereum uses, *not* hashlib.sha3_256. A compact
+# pure-Python implementation is vendored here so the module stays
+# stdlib-only at import time and fully testable without web3 installed.
+# The test suite pins it against published Keccak-256 vectors.
+
+_KECCAK_ROUND_CONSTANTS = (
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808A,
+    0x8000000080008000, 0x000000000000808B, 0x0000000080000001,
+    0x8000000080008081, 0x8000000000008009, 0x000000000000008A,
+    0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+    0x000000008000808B, 0x800000000000008B, 0x8000000000008089,
+    0x8000000000008003, 0x8000000000008002, 0x8000000000000080,
+    0x000000000000800A, 0x800000008000000A, 0x8000000080008081,
+    0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+)
+# Rotation offsets r[x][y] for the rho step.
+_KECCAK_ROTATIONS = (
+    (0, 36, 3, 41, 18),
+    (1, 44, 10, 45, 2),
+    (62, 6, 43, 15, 61),
+    (28, 55, 25, 21, 56),
+    (27, 20, 39, 8, 14),
+)
+_MASK64 = (1 << 64) - 1
+
+
+def _rotl64(value: int, shift: int) -> int:
+    if shift == 0:
+        return value & _MASK64
+    return ((value << shift) | (value >> (64 - shift))) & _MASK64
+
+
+def _keccak_f1600(state: list) -> None:
+    for rc in _KECCAK_ROUND_CONSTANTS:
+        # theta
+        columns = [
+            state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20]
+            for x in range(5)
+        ]
+        delta = [
+            columns[(x + 4) % 5] ^ _rotl64(columns[(x + 1) % 5], 1)
+            for x in range(5)
+        ]
+        for x in range(5):
+            for y in range(5):
+                state[x + 5 * y] ^= delta[x]
+        # rho and pi
+        moved = [0] * 25
+        for x in range(5):
+            for y in range(5):
+                moved[y + 5 * ((2 * x + 3 * y) % 5)] = _rotl64(
+                    state[x + 5 * y], _KECCAK_ROTATIONS[x][y]
+                )
+        # chi
+        for x in range(5):
+            for y in range(5):
+                state[x + 5 * y] = moved[x + 5 * y] ^ (
+                    (~moved[(x + 1) % 5 + 5 * y]) & moved[(x + 2) % 5 + 5 * y]
+                )
+        # iota
+        state[0] ^= rc
+
+
+def _keccak256(data: bytes) -> bytes:
+    """Keccak-256 digest of ``data`` (Ethereum's variant, suffix 0x01)."""
+    rate = 136  # 1088-bit rate for a 256-bit digest
+    padded = bytearray(data)
+    gap = rate - (len(padded) % rate)
+    if gap == 1:
+        padded.append(0x81)
+    else:
+        padded.append(0x01)
+        padded.extend(b"\x00" * (gap - 2))
+        padded.append(0x80)
+    state = [0] * 25
+    for offset in range(0, len(padded), rate):
+        block = padded[offset:offset + rate]
+        for i in range(rate // 8):
+            state[i] ^= int.from_bytes(block[8 * i:8 * i + 8], "little")
+        _keccak_f1600(state)
+    out = bytearray()
+    while len(out) < 32:
+        for i in range(rate // 8):
+            out.extend(state[i].to_bytes(8, "little"))
+        if len(out) < 32:
+            _keccak_f1600(state)
+    return bytes(out[:32])
+
+
+def _namehash(name: str) -> bytes:
+    """The ENS namehash of a normalized name (EIP-137)."""
+    node = b"\x00" * 32
+    if name:
+        for label in reversed(name.split(".")):
+            node = _keccak256(node + _keccak256(label.encode("utf-8")))
+    return node
+
+
+def _dns_encode(name: str) -> bytes:
+    """DNS wire-format encoding of a name, as ENSIP-10 resolve() expects."""
+    out = bytearray()
+    for label in name.split("."):
+        encoded = label.encode("utf-8")
+        out.append(len(encoded))
+        out.extend(encoded)
+    out.append(0)
+    return bytes(out)
+
+
+# --- Minimal ABI codec --------------------------------------------------------
+# Only the shapes the ENSv2 path needs: dynamic bytes tuples, the
+# (bytes, address) pair a Universal Resolver returns, an address word, a
+# string, and the OffchainLookup error arguments. Hand-rolled so the
+# module needs nothing beyond the standard library and web3's transport.
+
+def _abi_encode_bytes_pair(first: bytes, second: bytes) -> bytes:
+    def encode_blob(blob: bytes) -> bytes:
+        padding = (-len(blob)) % 32
+        return len(blob).to_bytes(32, "big") + blob + b"\x00" * padding
+
+    first_enc = encode_blob(first)
+    second_enc = encode_blob(second)
+    return (
+        (64).to_bytes(32, "big")
+        + (64 + len(first_enc)).to_bytes(32, "big")
+        + first_enc
+        + second_enc
+    )
+
+
+def _abi_decode_resolve_result(raw: bytes) -> bytes | None:
+    """Decode a Universal Resolver ``(bytes, address)`` return value."""
+    if len(raw) < 64:
+        return None
+    offset = int.from_bytes(raw[0:32], "big")
+    if offset + 32 > len(raw):
+        return None
+    length = int.from_bytes(raw[offset:offset + 32], "big")
+    if offset + 32 + length > len(raw):
+        return None
+    return raw[offset + 32:offset + 32 + length]
+
+
+def _abi_decode_string(raw: bytes) -> str | None:
+    """Decode an ABI-encoded string (offset, length, UTF-8 data)."""
+    if len(raw) < 64:
+        return None
+    offset = int.from_bytes(raw[0:32], "big")
+    if offset + 32 > len(raw):
+        return None
+    length = int.from_bytes(raw[offset:offset + 32], "big")
+    if offset + 32 + length > len(raw):
+        return None
+    try:
+        return raw[offset + 32:offset + 32 + length].decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _abi_decode_offchain_lookup(data: bytes) -> dict | None:
+    """Decode OffchainLookup(sender, urls, callData, callbackFunction, extraData)."""
+    if len(data) < 4 + 5 * 32 or data[:4] != _OFFCHAIN_LOOKUP_SELECTOR:
+        return None
+    args = data[4:]
+    try:
+        sender = "0x" + args[12:32].hex()
+        urls_offset = int.from_bytes(args[32:64], "big")
+        call_data_offset = int.from_bytes(args[64:96], "big")
+        callback = args[96:100]
+        extra_data_offset = int.from_bytes(args[128:160], "big")
+
+        def read_blob(offset: int) -> bytes | None:
+            if offset + 32 > len(args):
+                return None
+            length = int.from_bytes(args[offset:offset + 32], "big")
+            if offset + 32 + length > len(args):
+                return None
+            return args[offset + 32:offset + 32 + length]
+
+        if urls_offset + 32 > len(args):
+            return None
+        url_count = int.from_bytes(args[urls_offset:urls_offset + 32], "big")
+        if url_count > 16:
+            return None
+        urls = []
+        for i in range(url_count):
+            element_offset = int.from_bytes(
+                args[urls_offset + 32 + 32 * i:urls_offset + 64 + 32 * i], "big"
+            )
+            blob = read_blob(urls_offset + 32 + element_offset)
+            if blob is None:
+                return None
+            urls.append(blob.decode("utf-8"))
+        call_data = read_blob(call_data_offset)
+        extra_data = read_blob(extra_data_offset)
+        if call_data is None or extra_data is None:
+            return None
+    except Exception:
+        return None
+    return {
+        "sender": sender,
+        "urls": urls,
+        "call_data": call_data,
+        "callback": callback,
+        "extra_data": extra_data,
+    }
+
+
+# --- ENSv2 resolution on Sepolia (ENSIP-10 + EIP-3668 CCIP-read) -------------
+
+def _checksum(w3: Any, address: str) -> str:
+    """Checksum an address through the provider when possible."""
+    try:
+        return w3.to_checksum_address(address)
+    except Exception:
+        return address
+
+
+def _extract_revert_data(exc: Exception) -> bytes | None:
+    """Best-effort extraction of revert data from a provider exception.
+
+    web3.py surfaces custom-error revert data on the exception's
+    ``data`` attribute (hex string or bytes); other providers tuck it
+    into the message or a dict argument. Anything unrecognized yields
+    None, which callers treat as an opaque failure — fail-closed.
+    """
+    candidates = [getattr(exc, "data", None), getattr(exc, "message", None)]
+    candidates.extend(exc.args or ())
+    for candidate in candidates:
+        if isinstance(candidate, dict):
+            candidate = candidate.get("data")
+        if isinstance(candidate, (bytes, bytearray)) and candidate:
+            return bytes(candidate)
+        if isinstance(candidate, str) and candidate.startswith("0x") and len(candidate) > 10:
+            try:
+                return bytes.fromhex(candidate[2:])
+            except ValueError:
+                continue
+    return None
+
+
+def _eth_call(w3: Any, to: str, data: bytes) -> tuple[bytes | None, bytes | None]:
+    """One read-only eth_call. Returns (result, None) or (None, revert data).
+
+    Never raises: a transport failure returns (None, None), which the
+    resolution loop treats exactly like an opaque revert.
+    """
+    try:
+        result = w3.eth.call({"to": to, "data": data})
+    except Exception as exc:
+        return None, _extract_revert_data(exc)
+    if isinstance(result, str):  # some providers/fakes return hex strings
+        try:
+            result = bytes.fromhex(result[2:] if result.startswith("0x") else result)
+        except ValueError:
+            return None, None
+    if not isinstance(result, (bytes, bytearray)):
+        return None, None
+    return bytes(result), None
+
+
+def _ccip_gateway_fetch(url: str, sender: str, call_data: bytes) -> bytes | None:
+    """Ask one CCIP-read gateway for its signed response data (EIP-3668).
+
+    GET with ``{sender}``/``{data}`` substitution when the URL template
+    has placeholders, otherwise a POST of the JSON form. Returns the
+    response's ``data`` bytes, or None on any failure. HTTPS only; the
+    response must be a small JSON object with a hex ``data`` field.
+    """
+    try:
+        if "{sender}" in url or "{data}" in url:
+            target = url.replace("{sender}", sender).replace(
+                "{data}", "0x" + call_data.hex()
+            )
+            request = urllib.request.Request(
+                target, headers={"Accept": "application/json"}
+            )
+        else:
+            body = json.dumps(
+                {"sender": sender, "data": "0x" + call_data.hex()}
+            ).encode("utf-8")
+            request = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Accept": "application/json", "Content-Type": "application/json"},
+            )
+        if not request.full_url.startswith("https://"):
+            return None
+        with urllib.request.urlopen(request, timeout=_GATEWAY_TIMEOUT_SECONDS) as response:
+            payload = response.read(_GATEWAY_MAX_BYTES + 1)
+        if len(payload) > _GATEWAY_MAX_BYTES:
+            return None
+        parsed = json.loads(payload.decode("utf-8"))
+        data = parsed.get("data") if isinstance(parsed, dict) else None
+        if not isinstance(data, str) or not data.startswith("0x"):
+            return None
+        return bytes.fromhex(data[2:])
+    except Exception:
+        return None
+
+
+def _v2_resolve_raw(w3: Any, name: str, inner_call: bytes) -> bytes | None:
+    """Resolve one inner resolver call through the ENSv2 Universal Resolver.
+
+    Follows EIP-3668: when the resolver reverts with OffchainLookup, the
+    named gateways are queried and the answer is proven back on-chain
+    through the callback the error specifies (resolveWithProof). Any
+    failure — unknown name, gateway error, malformed proof, too many
+    round-trips — returns None. Never raises.
+    """
+    to = _checksum(w3, SEPOLIA_UNIVERSAL_RESOLVER_V2)
+    data = _RESOLVE_SELECTOR + _abi_encode_bytes_pair(_dns_encode(name), inner_call)
+    for _round in range(_MAX_CCIP_ROUNDS + 1):
+        result, revert = _eth_call(w3, to, data)
+        if result is not None:
+            return _abi_decode_resolve_result(result)
+        if revert is None or not revert.startswith(_OFFCHAIN_LOOKUP_SELECTOR):
+            return None
+        lookup = _abi_decode_offchain_lookup(revert)
+        if lookup is None:
+            return None
+        response = None
+        for url in lookup["urls"]:
+            response = _ccip_gateway_fetch(url, lookup["sender"], lookup["call_data"])
+            if response is not None:
+                break
+        if response is None:
+            return None
+        to = _checksum(w3, lookup["sender"])
+        data = lookup["callback"] + _abi_encode_bytes_pair(
+            response, lookup["extra_data"]
+        )
+    return None
+
+
+def _v2_resolve_address(w3: Any, normalized: str) -> str | None:
+    """Forward-resolve a name on Sepolia through ENSv2, or None."""
+    inner = _ADDR_SELECTOR + _namehash(normalized)
+    response = _v2_resolve_raw(w3, normalized, inner)
+    if response is None or len(response) < 32:
+        return None
+    candidate = "0x" + response[-32:].hex()[-40:]
+    if int(candidate, 16) == 0:
+        return None
+    return normalize_address(w3, candidate)
+
+
+def _v2_primary_name(w3: Any, checksum_address: str) -> str | None:
+    """Read an address's primary name on Sepolia through ENSv2, or None.
+
+    Uses the standard reverse record (``<hex>.addr.reverse`` with a
+    ``name(bytes32)`` call) through the same Universal Resolver; the
+    caller forward-confirms the result before trusting it.
+    """
+    reverse_name = checksum_address[2:].lower() + ".addr.reverse"
+    inner = _NAME_SELECTOR + _namehash(reverse_name)
+    response = _v2_resolve_raw(w3, reverse_name, inner)
+    if response is None:
+        return None
+    return _abi_decode_string(response)
+
+
 def _chain_id(w3: Any) -> int | None:
     try:
         return int(w3.eth.chain_id)
     except Exception:
         return None
-
-
-def _on_mainnet(w3: Any) -> bool:
-    return _chain_id(w3) == MAINNET_CHAIN_ID
 
 
 def _chain_name(chain_id: int | None) -> str:
@@ -144,15 +535,32 @@ def _chain_name(chain_id: int | None) -> str:
     return _CHAIN_NAMES.get(chain_id, f"chain {chain_id}")
 
 
-def resolve_name(w3: Any, name: Any) -> str | None:
-    """Resolve an ENS name to its address on mainnet, or None.
+def _network_label(chain_id: int | None) -> str:
+    """Human label for the ENS deployment a supported chain resolves through."""
+    if chain_id == SEPOLIA_CHAIN_ID:
+        return "Sepolia (ENSv2)"
+    return "Ethereum Mainnet"
 
-    Returns None — never raises — when the provider is missing, the
-    provider is not on Ethereum mainnet, the name is malformed or
-    unknown, or the lookup fails for any reason.
+
+def resolve_name(w3: Any, name: Any) -> str | None:
+    """Resolve an ENS name to its address, or None.
+
+    Routes by the provider's actual chain: mainnet resolves through the
+    classic ENS registry (ENSv1), Sepolia through the ENSv2 Universal
+    Resolver. Returns None — never raises — when the provider is
+    missing, the chain is unsupported, the name is malformed or unknown,
+    or the lookup fails for any reason.
     """
     normalized = normalize_name(name)
-    if w3 is None or normalized is None or not _on_mainnet(w3):
+    if w3 is None or normalized is None:
+        return None
+    chain_id = _chain_id(w3)
+    if chain_id == SEPOLIA_CHAIN_ID:
+        try:
+            return _v2_resolve_address(w3, normalized)
+        except Exception:
+            return None
+    if chain_id != MAINNET_CHAIN_ID:
         return None
     try:
         resolved = w3.ens.address(normalized)
@@ -166,15 +574,23 @@ def reverse_resolve(w3: Any, address: Any) -> str | None:
 
     A primary name is only trusted when it forward-resolves back to the
     same address; a name anyone can point at an address without owning
-    the forward record is not identity evidence.
+    the forward record is not identity evidence. Works on mainnet
+    (ENSv1) and on Sepolia, where the primary name is read through the
+    ENSv2 Universal Resolver and forward-confirmed the same way.
     """
-    if w3 is None or not _on_mainnet(w3):
+    if w3 is None:
+        return None
+    chain_id = _chain_id(w3)
+    if chain_id not in _SUPPORTED_CHAIN_IDS:
         return None
     checksum = normalize_address(w3, address)
     if checksum is None:
         return None
     try:
-        primary = w3.ens.name(checksum)
+        if chain_id == SEPOLIA_CHAIN_ID:
+            primary = _v2_primary_name(w3, checksum)
+        else:
+            primary = w3.ens.name(checksum)
     except Exception:
         return None
     normalized = normalize_name(primary)
@@ -222,17 +638,18 @@ def verify_identity(w3: Any, ens_name: Any = None, claimed_address: Any = None) 
         return result
     chain_id = _chain_id(w3)
     result["chain_id"] = chain_id
-    if chain_id != MAINNET_CHAIN_ID:
+    if chain_id not in _SUPPORTED_CHAIN_IDS:
         result["reason"] = (
-            f"ENS verification requires Ethereum Mainnet; the configured "
-            f"endpoint reached {_chain_name(chain_id)}."
+            f"ENS verification requires Ethereum Mainnet or Sepolia "
+            f"(ENSv2); the configured endpoint reached {_chain_name(chain_id)}."
         )
         return result
+    label = _network_label(chain_id)
     if result["ens_name"] is not None:
         resolved = resolve_name(w3, result["ens_name"])
         result["resolved_address"] = resolved
         if resolved is None:
-            result["reason"] = "The ENS name did not resolve on Ethereum Mainnet."
+            result["reason"] = f"The ENS name did not resolve on {label}."
             return result
         if result["address"] is not None:
             if resolved.lower() == result["address"].lower():
@@ -243,7 +660,7 @@ def verify_identity(w3: Any, ens_name: Any = None, claimed_address: Any = None) 
                 result["reason"] = "The ENS name resolves to a different address."
             return result
         result["status"] = "resolved"
-        result["reason"] = "The ENS name resolves on Ethereum Mainnet."
+        result["reason"] = f"The ENS name resolves on {label}."
         return result
     primary = reverse_resolve(w3, result["address"])
     if primary is not None:
@@ -267,7 +684,7 @@ def get_status(w3: Any, config: dict) -> dict:
     if not config.get("configured"):
         status["message"] = (
             "ENS identity is off. Set DACCORD_ENS_RPC_URL to an Ethereum "
-            "mainnet RPC endpoint to enable ENS verification."
+            "mainnet or Sepolia RPC endpoint to enable ENS verification."
         )
         return status
     if w3 is None:
@@ -276,10 +693,12 @@ def get_status(w3: Any, config: dict) -> dict:
     chain_id = _chain_id(w3)
     status["chain_id"] = chain_id
     status["chain"] = _chain_name(chain_id)
-    status["ens_available"] = chain_id == MAINNET_CHAIN_ID
-    if not status["ens_available"]:
+    status["ens_available"] = chain_id in _SUPPORTED_CHAIN_IDS
+    if status["ens_available"]:
+        status["network"] = _network_label(chain_id)
+    else:
         status["message"] = (
-            f"ENS verification requires Ethereum Mainnet; the configured "
-            f"endpoint reached {_chain_name(chain_id)}."
+            f"ENS verification requires Ethereum Mainnet or Sepolia "
+            f"(ENSv2); the configured endpoint reached {_chain_name(chain_id)}."
         )
     return status

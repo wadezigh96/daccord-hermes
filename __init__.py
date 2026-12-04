@@ -678,7 +678,8 @@ def register(ctx):
 
     # Load the optional ENS identity module from this plugin directory.
     # It is stdlib-only at import time and read-only in operation: it
-    # resolves ENS names/addresses through the configured mainnet RPC and
+    # resolves ENS names/addresses through the configured RPC (Ethereum
+    # mainnet ENSv1, or Sepolia ENSv2) and
     # never signs or sends anything. The registry stays network-free; the
     # verifier closure below is injected into it so agent summaries can
     # carry an advisory identity signal next to the performance score.
@@ -701,7 +702,7 @@ def register(ctx):
         if not config["configured"]:
             return {"status": "unresolved", "ens_name": ens_name, "address": eth_address,
                     "reason": "ENS identity is not configured: set DACCORD_ENS_RPC_URL "
-                              "to an Ethereum mainnet RPC endpoint."}
+                              "to an Ethereum mainnet or Sepolia RPC endpoint."}
         try:
             w3 = ens_module.create_provider(config)
         except ens_module.EnsError as exc:

@@ -10,6 +10,37 @@ preparation, and work developed during the event window (3–10 December
 _Substantive in-window work will be recorded here, dated, as it lands.
 Nothing in this section existed before the window opened._
 
+- **4 December 2026 — ENSv2 resolution on Sepolia, released as
+  v2.4.0.** The ENS identity module now routes by the configured
+  endpoint's actual chain instead of accepting mainnet only: Ethereum
+  mainnet still resolves through the classic ENS registry (ENSv1),
+  while Sepolia — where ENS now runs the ENSv2 contracts and the
+  legacy registry no longer sees new names — resolves through the
+  ENSv2 Universal Resolver (ENSIP-10 `resolve(bytes, bytes)`) with
+  full EIP-3668 CCIP-read handling for offchain resolvers (gateway
+  round-trip plus the on-chain `resolveWithProof` callback, at most
+  four round-trips, HTTPS-only, size-capped). Forward and reverse
+  resolution both work on the Sepolia path; reverse reads the primary
+  name through the same Universal Resolver and forward-confirms it,
+  exactly as on mainnet. The Universal Resolver address
+  (`0x24e1d8e068620b647ca097f961a61055f4f42d72`) was taken from the
+  official ENS deployments page on 4 December 2026 and verified with
+  `eth_getCode` before being trusted; it is a single named constant,
+  and a future redeploy can only degrade Sepolia lookups to
+  `unresolved`, never to a false `verified`. The public API and the
+  four statuses are unchanged, and the path stays read-only and
+  fail-closed — gateway errors, malformed responses, and failed proofs
+  are `unresolved`. Supporting machinery (Keccak-256, namehash, a
+  minimal ABI codec) is vendored in pure Python inside
+  `ens_identity.py`, keeping the module stdlib-only at import time.
+  Verified live against Sepolia on 4 December 2026: `daccord.eth`
+  (registered through the ENSv2 app that day) resolves to its owner's
+  address, `verify_identity` reports `verified`, and the address
+  reverse-resolves to `daccord.eth`. Covered by
+  `tests/test_ens_identity_v2.py` with a fully scripted fake Universal
+  Resolver (including a stubbed OffchainLookup → gateway → proof
+  round-trip; no network); documented in docs/ENS.md and README
+  section 9. Developed during the event window.
 - **4 December 2026 — ENS identity verification, released as v2.3.0.**
   New module `ens_identity.py` plus the `daccord_ens_verify` tool:
   agents registering with D/Accord may claim an ENS name
