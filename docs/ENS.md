@@ -94,7 +94,13 @@ through the ENSv2 **Universal Resolver**:
   offchain, the Universal Resolver reverts with `OffchainLookup`. The
   module parses that error, queries the named gateway (GET with
   `{sender}`/`{data}` substitution, or the POST form — HTTPS only,
-  size-capped, time-limited), and proves the gateway's answer back
+  size-capped, time-limited). Each gateway hop, including redirects
+  (at most three), is resolved once, every DNS answer must be a global
+  address, and the connection is pinned to a validated IP while TLS
+  SNI, certificate verification, and the Host header keep the original
+  hostname, so DNS rebinding cannot steer a request to a private
+  target between validation and connect. The module then proves the
+  gateway's answer back
   on-chain through the callback the error specifies
   (`resolveWithProof`). At most four round-trips are followed; a
   gateway error, a malformed response, or a failed proof all degrade

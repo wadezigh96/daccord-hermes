@@ -8,6 +8,7 @@ a stubbed gateway. No network access, no real names, no key material.
 import importlib.util
 import json
 import pathlib
+import socket
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -318,34 +319,19 @@ def test_ccip_read_round_trip(monkeypatch):
     assert extra == GATEWAY_EXTRA
 
 
-class FakeHTTPResponse:
-    def __init__(self, payload):
-        self._payload = payload
-
-    def read(self, _limit=-1):
-        return self._payload
-
-    def geturl(self):
-        return "https://gateway.example/lookup"
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
 
 def test_ccip_gateway_fetch_get_substitution(monkeypatch):
     captured = {}
 
-    def fake_urlopen(request, timeout=None):
-        captured["url"] = request.full_url
-        return FakeHTTPResponse(json.dumps({"data": "0xaabbccdd"}).encode())
+    def fake_once(url, method, body, headers, timeout):
+        captured["url"] = url
+        captured["method"] = method
+        return 200, {}, json.dumps({"data": "0xaabbccdd"}).encode()
 
-    monkeypatch.setattr(ens.urllib.request, "build_opener",
-                        lambda *h: type("O", (), {"open": staticmethod(fake_urlopen)})())
+    monkeypatch.setattr(ens, "_pinned_https_once", fake_once)
     out = ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA)
     assert out == GATEWAY_RESPONSE
+    assert captured["method"] == "GET"
     assert captured["url"] == (
         f"https://gateway.example/{UR}/0x{GATEWAY_CALL_DATA.hex()}.json"
     )
@@ -354,23 +340,21 @@ def test_ccip_gateway_fetch_get_substitution(monkeypatch):
 def test_ccip_gateway_fetch_post_form_and_bad_responses(monkeypatch):
     captured = {}
 
-    def fake_urlopen(request, timeout=None):
-        captured["body"] = request.data
-        return FakeHTTPResponse(json.dumps({"data": "0x00ff"}).encode())
+    def fake_once(url, method, body, headers, timeout):
+        captured["body"] = body
+        captured["method"] = method
+        return 200, {}, json.dumps({"data": "0x00ff"}).encode()
 
-    monkeypatch.setattr(ens.urllib.request, "build_opener",
-                        lambda *h: type("O", (), {"open": staticmethod(fake_urlopen)})())
+    monkeypatch.setattr(ens, "_pinned_https_once", fake_once)
     out = ens._ccip_gateway_fetch("https://gateway.example/lookup", UR, GATEWAY_CALL_DATA)
     assert out == bytes.fromhex("00ff")
+    assert captured["method"] == "POST"
     assert json.loads(captured["body"]) == {
         "sender": UR, "data": "0x" + GATEWAY_CALL_DATA.hex(),
     }
 
-    def garbage_urlopen(request, timeout=None):
-        return FakeHTTPResponse(b"this is not json")
-
-    monkeypatch.setattr(ens.urllib.request, "build_opener",
-                        lambda *h: type("O", (), {"open": staticmethod(garbage_urlopen)})())
+    monkeypatch.setattr(ens, "_pinned_https_once",
+                        lambda *a: (200, {}, b"this is not json"))
     assert ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA) is None
 
 
@@ -426,12 +410,11 @@ def test_ccip_sender_mismatch_fails_closed(monkeypatch):
 
 def test_ccip_gateway_fetch_sender_only_template_posts(monkeypatch):
     captured = {}
-    def fake_open(request, timeout=None):
-        captured["url"] = request.full_url
-        captured["body"] = request.data
-        return FakeHTTPResponse(json.dumps({"data": "0x00ff"}).encode())
-    monkeypatch.setattr(ens.urllib.request, "build_opener",
-                        lambda *h: type("O", (), {"open": staticmethod(fake_open)})())
+    def fake_once(url, method, body, headers, timeout):
+        captured["url"] = url
+        captured["body"] = body
+        return 200, {}, json.dumps({"data": "0x00ff"}).encode()
+    monkeypatch.setattr(ens, "_pinned_https_once", fake_once)
     out = ens._ccip_gateway_fetch(
         "https://gateway.example/{sender}", UR, GATEWAY_CALL_DATA)
     assert out == bytes.fromhex("00ff")
@@ -439,17 +422,194 @@ def test_ccip_gateway_fetch_sender_only_template_posts(monkeypatch):
     assert json.loads(captured["body"])["data"] == "0x" + GATEWAY_CALL_DATA.hex()
 
 
-def test_ccip_gateway_fetch_rejects_private_and_redirect_downgrade():
+def test_ccip_gateway_fetch_rejects_private_and_redirect_downgrade(monkeypatch):
     assert ens._ccip_gateway_fetch(
         "https://127.0.0.1/{sender}/{data}", UR, b"\x00") is None
     assert ens._ccip_gateway_fetch(
         "https://10.0.0.5/{sender}/{data}", UR, b"\x00") is None
     assert ens._gateway_url_allowed("http://gateway.example/x") is False
-    handler = ens._HttpsOnlyRedirectHandler()
-    req = ens.urllib.request.Request("https://gateway.example/x")
-    try:
-        handler.redirect_request(req, None, 302, "Found", {},
-                                 "http://gateway.example/x")
-        raise AssertionError("downgrade redirect was allowed")
-    except ens.urllib.error.HTTPError:
-        pass
+    # A redirect hop to plain HTTP is refused before any connection.
+    monkeypatch.setattr(
+        ens, "_pinned_https_once",
+        lambda *a: (302, {"location": "http://gateway.example/x"}, b""))
+    assert ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA) is None
+
+def test_ccip_gateway_fetch_rejects_dns_rebinding_to_private(monkeypatch):
+    # DNS answers with a private address for an otherwise public-looking
+    # HTTPS hostname. The old fetch path never resolved/validated the
+    # hostname itself, so the opener happily returned gateway data.
+    monkeypatch.setattr(
+        socket, "getaddrinfo",
+        lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "",
+                          ("10.0.0.5", 443))],
+        raising=False,
+    )
+    assert ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA) is None
+
+
+def _addrinfo(*ips):
+    out = []
+    for ip in ips:
+        family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+        sockaddr = (ip, 443, 0, 0) if ":" in ip else (ip, 443)
+        out.append((family, socket.SOCK_STREAM, 6, "", sockaddr))
+    return out
+
+
+def test_public_gateway_addresses_rejects_mixed_and_non_global(monkeypatch):
+    cases = [
+        ("93.184.216.34", "10.0.0.5"),       # mixed public + private
+        ("169.254.169.254",),                  # link-local metadata
+        ("::1",),                              # IPv6 loopback
+        ("fd00::1",),                          # IPv6 unique-local
+        ("fe80::1",),                          # IPv6 link-local
+        ("::ffff:10.0.0.5",),                  # IPv4-mapped private
+        ("192.0.2.1",),                        # TEST-NET, not global
+        ("fec0::1",),                          # IPv6 site-local
+        ("::10.0.0.5",),                       # IPv4-compatible private
+        ("64:ff9b::10.0.0.5",),                # NAT64-embedded private
+    ]
+    for ips in cases:
+        monkeypatch.setattr(socket, "getaddrinfo",
+                            lambda *a, _ips=ips, **k: _addrinfo(*_ips))
+        assert ens._public_gateway_addresses("gateway.example", 443) == [], ips
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda *a, **k: _addrinfo("93.184.216.34", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"))
+    got = [str(ip) for ip in ens._public_gateway_addresses("gateway.example", 443)]
+    assert got == ["93.184.216.34", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"]
+
+
+def test_pinned_https_connects_to_validated_ip_with_hostname_identity(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda *a, **k: _addrinfo("93.184.216.34"))
+
+    class FakeRaw:
+        def close(self):
+            seen["raw_closed"] = True
+
+    def fake_create_connection(address, timeout=None):
+        seen["dialed"] = address
+        return FakeRaw()
+
+    class FakeContext:
+        def wrap_socket(self, raw, server_hostname=None):
+            seen["sni"] = server_hostname
+            return raw
+
+    class FakeResponse:
+        status = 200
+        def read(self, _limit=-1):
+            return json.dumps({"data": "0xaabb"}).encode()
+        def getheaders(self):
+            return [("Content-Type", "application/json")]
+
+    class FakeConnection:
+        def __init__(self, host, port, timeout=None):
+            seen["conn_host"] = host
+            self.sock = None
+        def request(self, method, target, body=None, headers=None):
+            seen["request"] = (method, target, headers)
+        def getresponse(self):
+            return FakeResponse()
+        def close(self):
+            seen["conn_closed"] = True
+
+    monkeypatch.setattr(ens.socket, "create_connection", fake_create_connection)
+    monkeypatch.setattr(ens.ssl, "create_default_context", lambda: FakeContext())
+    monkeypatch.setattr(ens.http.client, "HTTPConnection", FakeConnection)
+    out = ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA)
+    assert out == bytes.fromhex("aabb")
+    # Dialed the validated IP, never re-resolved the hostname to connect.
+    assert seen["dialed"] == ("93.184.216.34", 443)
+    # TLS identity and Host still authenticate the original hostname.
+    assert seen["sni"] == "gateway.example"
+    assert seen["request"][2]["Host"] == "gateway.example"
+
+
+def _install_fake_transport(monkeypatch, dns, responses):
+    """Fake DNS + socket/TLS/HTTP layers; returns list of dialed IPs."""
+    dialed = []
+    monkeypatch.setattr(
+        socket, "getaddrinfo",
+        lambda host, port, type=None: _addrinfo(*dns[host]))
+
+    class FakeRaw:
+        def close(self):
+            pass
+
+    def fake_create_connection(address, timeout=None):
+        dialed.append(address)
+        return FakeRaw()
+
+    class FakeContext:
+        def wrap_socket(self, raw, server_hostname=None):
+            return raw
+
+    queue = list(responses)
+
+    class FakeResponse:
+        def __init__(self, status, headers, payload):
+            self.status = status
+            self._headers = headers
+            self._payload = payload
+        def read(self, _limit=-1):
+            return self._payload
+        def getheaders(self):
+            return list(self._headers.items())
+
+    class FakeConnection:
+        def __init__(self, host, port, timeout=None):
+            self.sock = None
+        def request(self, method, target, body=None, headers=None):
+            pass
+        def getresponse(self):
+            return FakeResponse(*queue.pop(0))
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ens.socket, "create_connection", fake_create_connection)
+    monkeypatch.setattr(ens.ssl, "create_default_context", lambda: FakeContext())
+    monkeypatch.setattr(ens.http.client, "HTTPConnection", FakeConnection)
+    return dialed
+
+
+def test_ccip_redirect_to_rebinding_host_is_refused(monkeypatch):
+    # Real transport seam: first hop dials the validated public IP and
+    # redirects to a hostname resolving private; second hop must never dial.
+    dialed = _install_fake_transport(
+        monkeypatch,
+        {"gateway.example": ("93.184.216.34",),
+         "rebind.example": ("127.0.0.1",)},
+        [(302, {"Location": "https://rebind.example/lookup"}, b"")],
+    )
+    assert ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA) is None
+    assert dialed == [("93.184.216.34", 443)]
+
+
+def test_ccip_redirect_https_hop_repins_and_succeeds(monkeypatch):
+    dialed = _install_fake_transport(
+        monkeypatch,
+        {"gateway.example": ("93.184.216.34",),
+         "other.example": ("93.184.216.35",)},
+        [(302, {"Location": "https://other.example/lookup"}, b""),
+         (200, {}, json.dumps({"data": "0xaabb"}).encode())],
+    )
+    assert ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA) == \
+        bytes.fromhex("aabb")
+    assert dialed == [("93.184.216.34", 443), ("93.184.216.35", 443)]
+
+def test_ccip_redirect_limit_refused(monkeypatch):
+    calls = {"n": 0}
+
+    def looping(url, method, body, headers, timeout):
+        calls["n"] += 1
+        return 302, {"location": "https://gateway.example/again"}, b""
+
+    monkeypatch.setattr(ens, "_pinned_https_once", looping)
+    assert ens._ccip_gateway_fetch(GATEWAY_URL, UR, GATEWAY_CALL_DATA) is None
+    assert calls["n"] == 4  # initial + 3 redirects, then refused
+
+
+def test_gateway_url_rejects_port_zero():
+    assert ens._gateway_url_allowed("https://gateway.example:0/x") is False

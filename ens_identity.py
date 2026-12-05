@@ -44,14 +44,15 @@ Safety model, in the same defensive style as the rest of D/Accord:
 """
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import os
 import re
+import socket
+import ssl
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from typing import Any, Mapping
 
 MAINNET_CHAIN_ID = 1
@@ -449,29 +450,18 @@ def _eth_call(w3: Any, to: str, data: bytes) -> tuple[bytes | None, bytes | None
     return bytes(result), None
 
 
-class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Follow redirects only to validated HTTPS targets."""
-
-    max_redirections = 3
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not _gateway_url_allowed(newurl):
-            raise urllib.error.HTTPError(
-                newurl, code, "redirect to non-HTTPS or private target refused",
-                headers, fp,
-            )
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
 def _gateway_url_allowed(url: str) -> bool:
     """HTTPS URL with a public host; no credentials, no private IPs."""
     try:
         parsed = urllib.parse.urlsplit(url)
+        _ = parsed.port  # raises ValueError on an out-of-range port
     except Exception:
         return False
     if parsed.scheme != "https" or not parsed.hostname:
         return False
     if parsed.username or parsed.password:
+        return False
+    if parsed.port == 0:
         return False
     host = parsed.hostname.rstrip(".").lower()
     if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
@@ -480,7 +470,120 @@ def _gateway_url_allowed(url: str) -> bool:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return True
-    return ip.is_global
+    return _is_public_ip(ip)
+
+
+def _is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """True only for a genuinely global unicast address.
+
+    ``is_global`` alone is not enough on every Python version: site-local
+    fec0::/10 and NAT64/IPv4-compatible embeddings of private IPv4
+    addresses can report global, so embedded forms are judged by the
+    IPv4 they carry and special-purpose ranges are refused explicitly.
+    """
+    if isinstance(ip, ipaddress.IPv6Address):
+        embedded = ip.ipv4_mapped or ip.sixtofour
+        if ip.teredo is not None:
+            embedded = ip.teredo[1]
+        if embedded is None and int(ip) >> 32 == 0:
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        if embedded is None and ip in ipaddress.ip_network("64:ff9b::/96"):
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        if embedded is not None:
+            return _is_public_ip(embedded)
+        if ip.is_site_local:
+            return False
+    return bool(
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_reserved
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_unspecified
+    )
+
+
+def _public_gateway_addresses(host: str, port: int) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """Resolve a gateway host once and require every answer to be global.
+
+    Returning the validated addresses (instead of letting an HTTP client
+    resolve the hostname again at connect time) is what closes the DNS
+    rebinding TOCTOU: the caller connects to one of these exact IPs.
+    A mixed public/private answer is refused outright.
+    """
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        return [literal] if _is_public_ip(literal) else []
+    answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    for _family, _type, _proto, _canon, sockaddr in answers:
+        ip = ipaddress.ip_address(sockaddr[0])
+        if not _is_public_ip(ip):
+            return []
+        if ip not in addresses:
+            addresses.append(ip)
+    return addresses
+
+
+def _pinned_https_once(url: str, method: str, body: bytes | None,
+                       headers: dict[str, str], timeout: float) -> tuple[int, dict[str, str], bytes] | None:
+    """One HTTPS request to a validated, pinned IP.
+
+    TLS SNI and certificate hostname verification still use the original
+    hostname, and the Host header carries it too, so pinning changes only
+    which address is dialed, never which identity is authenticated.
+    Returns (status, headers, payload) or None on any failure.
+    """
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").rstrip(".")
+    port = parsed.port or 443
+    host_ascii = host.encode("idna").decode("ascii")
+    addresses = _public_gateway_addresses(host_ascii, port)
+    if not addresses:
+        return None
+    target = parsed.path or "/"
+    if parsed.query:
+        target += "?" + parsed.query
+    host_header = f"[{host_ascii}]" if ":" in host_ascii else host_ascii
+    if port != 443:
+        host_header += f":{port}"
+    request_headers = {
+        **headers,
+        "Host": host_header,
+        "Accept-Encoding": "identity",
+        "Connection": "close",
+    }
+    context = ssl.create_default_context()
+    deadline = time.monotonic() + timeout
+    for ip in addresses:
+        timeout = deadline - time.monotonic()
+        if timeout <= 0:
+            return None
+        raw = None
+        conn = None
+        try:
+            raw = socket.create_connection((str(ip), port), timeout=timeout)
+            tls = context.wrap_socket(raw, server_hostname=host_ascii)
+            raw = None  # owned by the TLS socket now
+            conn = http.client.HTTPConnection(host_ascii, port, timeout=timeout)
+            conn.sock = tls
+            conn.request(method, target, body=body, headers=request_headers)
+            response = conn.getresponse()
+            payload = response.read(_GATEWAY_MAX_BYTES + 1)
+            response_headers = {k.lower(): v for k, v in response.getheaders()}
+            return response.status, response_headers, payload
+        except Exception:
+            pass  # try the next validated address
+        finally:
+            if conn is not None:
+                conn.close()
+            if raw is not None:
+                raw.close()
+    return None
 
 
 def _ccip_gateway_fetch(url: str, sender: str, call_data: bytes,
@@ -490,46 +593,61 @@ def _ccip_gateway_fetch(url: str, sender: str, call_data: bytes,
     Per EIP-3668, a URL template containing ``{data}`` is fetched with
     GET; otherwise (including ``{sender}``-only templates) the JSON
     form is POSTed to the sender-substituted URL. HTTPS only, including
-    every redirect hop; private/loopback literal targets are refused.
+    every redirect hop. Each hop's host is resolved once, every DNS
+    answer must be a global address, and the connection is pinned to a
+    validated IP, so a rebinding hostname cannot steer the request to a
+    private target between validation and connect.
     """
     try:
         if "{data}" in url:
             target = url.replace("{sender}", sender).replace(
                 "{data}", "0x" + call_data.hex()
             )
-            request = urllib.request.Request(
-                target, headers={"Accept": "application/json"}
-            )
+            method, body = "GET", None
+            headers = {"Accept": "application/json"}
         else:
             target = url.replace("{sender}", sender)
+            method = "POST"
             body = json.dumps(
                 {"sender": sender, "data": "0x" + call_data.hex()}
             ).encode("utf-8")
-            request = urllib.request.Request(
-                target,
-                data=body,
-                headers={"Accept": "application/json", "Content-Type": "application/json"},
-            )
-        if not _gateway_url_allowed(request.full_url):
-            return None
-        opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+            headers = {"Accept": "application/json",
+                       "Content-Type": "application/json"}
         budget = _GATEWAY_TIMEOUT_SECONDS if timeout is None else timeout
         if budget <= 0:
             return None
-        with opener.open(request, timeout=min(_GATEWAY_TIMEOUT_SECONDS, budget)) as response:
-            if not _gateway_url_allowed(response.geturl()):
+        deadline = time.monotonic() + min(_GATEWAY_TIMEOUT_SECONDS, budget)
+        for _hop in range(4):  # initial request + at most 3 redirects
+            if not _gateway_url_allowed(target):
                 return None
-            payload = response.read(_GATEWAY_MAX_BYTES + 1)
-        if len(payload) > _GATEWAY_MAX_BYTES:
-            return None
-        parsed = json.loads(payload.decode("utf-8"))
-        data = parsed.get("data") if isinstance(parsed, dict) else None
-        if not isinstance(data, str) or not data.startswith("0x"):
-            return None
-        return bytes.fromhex(data[2:])
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            result = _pinned_https_once(target, method, body, headers, remaining)
+            if result is None:
+                return None
+            status, response_headers, payload = result
+            if status in (301, 302, 303, 307, 308):
+                location = response_headers.get("location")
+                if not location:
+                    return None
+                target = urllib.parse.urljoin(target, location)
+                if status == 303 or (status in (301, 302) and method == "POST"):
+                    method, body = "GET", None
+                    headers = {"Accept": "application/json"}
+                continue
+            if not 200 <= status < 300:
+                return None
+            if len(payload) > _GATEWAY_MAX_BYTES:
+                return None
+            parsed = json.loads(payload.decode("utf-8"))
+            data = parsed.get("data") if isinstance(parsed, dict) else None
+            if not isinstance(data, str) or not data.startswith("0x"):
+                return None
+            return bytes.fromhex(data[2:])
+        return None
     except Exception:
         return None
-
 
 def _v2_resolve_raw(w3: Any, name: str, inner_call: bytes) -> bytes | None:
     """Resolve one inner resolver call through the ENSv2 Universal Resolver.
